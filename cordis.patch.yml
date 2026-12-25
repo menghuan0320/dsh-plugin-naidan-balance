@@ -1,0 +1,15 @@
+# dsh-plugin-naidan-balance bundle patch
+# 同时注册 Host 侧（定时拉取 DeepSeek 余额并提供安全本地路由）与 Browser 侧（圆奶蛋余额气泡桌宠）。
+- insert:
+    - id: naidan-balance
+      name: dsh-plugin-naidan-balance
+      config:
+        # 后台自动刷新间隔（毫秒），默认 30000（30 秒）
+        refreshMs: 30000
+        # DSH 凭据引用名（~/.dsh/.credentials.yaml 或环境变量），默认 DEEPSEEK_API_KEY
+        apiKeyEnv: DEEPSEEK_API_KEY
+        # DeepSeek 官方开放平台地址与余额接口
+        baseUrl: https://api.deepseek.com
+        endpoint: /user/balance
+        # 低余额预警阈值（按当前币种计，默认 5 元）
+        lowBalanceThreshold: 5

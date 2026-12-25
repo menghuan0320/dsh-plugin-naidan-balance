@@ -1,0 +1,64 @@
+{
+  "name": "dsh-plugin-naidan-balance",
+  "version": "1.0.0",
+  "description": "圆滚滚奶蛋 DeepSeek 余额桌宠插件 for DeepSeek Harness (DSH) — 气泡实时看余额、扣费抖动飘字、充值欢呼、自由拖拽。",
+  "type": "module",
+  "main": "./index.js",
+  "license": "MIT",
+  "author": "menghuan",
+  "homepage": "https://github.com/menghuan0320/dsh-plugin-naidan-balance#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/menghuan0320/dsh-plugin-naidan-balance.git"
+  },
+  "keywords": [
+    "deepseek",
+    "deepseek-harness",
+    "dsh",
+    "dsh-plugin",
+    "desktop-pet",
+    "naidan",
+    "balance",
+    "奶蛋",
+    "桌宠"
+  ],
+  "icon": "./icon.svg",
+  "engines": {
+    "node": ">=20"
+  },
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./package.json": "./package.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "cordis.patch.yml",
+    "icon.svg",
+    "preview.html",
+    "assets",
+    "scripts",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "test": "node --test test/plugin.test.mjs",
+    "preview": "node scripts/preview-server.mjs"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-layout",
+        "@deepseek-ai/dsh-client-locale"
+      ]
+    }
+  }
+}

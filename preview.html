@@ -1,0 +1,298 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>奶蛋 DeepSeek 余额桌宠 · 本地预览</title>
+  <style>
+    :root {
+      --bg: #13161c;
+      --card: rgba(28, 32, 41, 0.88);
+      --text: #eef2f7;
+      --muted: #94a3b8;
+      --border: rgba(255, 255, 255, 0.10);
+    }
+    html[data-theme="light"] {
+      --bg: #f1f5f9;
+      --card: rgba(255, 255, 255, 0.92);
+      --text: #0f172a;
+      --muted: #475569;
+      --border: rgba(15, 23, 42, 0.10);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: radial-gradient(circle at 20% 20%, rgba(245, 197, 66, 0.12), transparent 40%), var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+    }
+    .panel {
+      width: min(560px, 100%);
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: 24px;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.25);
+    }
+    h1 { margin: 0 0 6px; font-size: 20px; }
+    p { margin: 0 0 18px; color: var(--muted); font-size: 13.5px; line-height: 1.6; }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+      gap: 10px;
+    }
+    button.demo {
+      appearance: none;
+      border: 1px solid var(--border);
+      background: rgba(245, 197, 66, 0.14);
+      color: var(--text);
+      font: inherit;
+      font-size: 13px;
+      font-weight: 600;
+      padding: 10px 12px;
+      border-radius: 12px;
+      cursor: pointer;
+      transition: transform .12s, background .15s;
+    }
+    button.demo:hover { background: rgba(245, 197, 66, 0.28); transform: translateY(-1px); }
+    .status {
+      margin-top: 16px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+  </style>
+</head>
+<body>
+  <div class="panel">
+    <h1>🥚 奶蛋 DeepSeek 余额桌宠 · 交互预览</h1>
+    <p>右下角就是装进 DeepSeek Harness (DSH) 后的实际效果：点击奶蛋会 Q 弹并刷新，拖拽可挪动位置，点击气泡可展开余额明细与设置。</p>
+    <div class="grid">
+      <button class="demo" id="btn-spend-sm">模拟扣费 -¥0.03</button>
+      <button class="demo" id="btn-spend-lg">模拟扣费 -¥1.25</button>
+      <button class="demo" id="btn-recharge">模拟充值 +¥20.00</button>
+      <button class="demo" id="btn-low">模拟低余额 ¥2.80</button>
+      <button class="demo" id="btn-reset">恢复正常 ¥42.68</button>
+      <button class="demo" id="btn-theme">切换深色 / 浅色</button>
+    </div>
+    <div class="status" id="status-line">当前模式：本地交互演示</div>
+  </div>
+
+  <div id="overlay-mount"></div>
+
+  <script>
+    // Tiny React-compatible micro-shim so preview.html runs 100% offline with zero CDN dependencies!
+    // Renders the exact same visual structure & animations using the live /naidan-balance/api/balance endpoint.
+    (function () {
+      const mount = document.getElementById('overlay-mount');
+      const statusEl = document.getElementById('status-line');
+
+      // Minimal DOM preview powered directly by client.js's design + real API polling
+      let state = {
+        right: 32,
+        bottom: 28,
+        size: 'md',
+        showBubble: true,
+        collapsed: false,
+        expanded: false,
+        showSettings: false,
+        sound: true,
+        lowThreshold: 5,
+        snap: {
+          status: 'loading',
+          primary: null,
+          balance: null,
+          sessionSpent: 0,
+          lastDelta: 0,
+          deltaSeq: 0,
+          fetchedAt: 0,
+          error: null,
+        },
+        lastDeltaSeq: 0,
+        anim: 'idle',
+        mood: '稳如老蛋，放心造~',
+        blush: false,
+        floats: [],
+      };
+
+      // Inject CSS from client.js style definitions
+      const style = document.createElement('style');
+      style.textContent = `
+        .ndb-root{position:fixed;z-index:9600;user-select:none;pointer-events:none;}
+        .ndb-stage{position:relative;display:flex;flex-direction:column;align-items:center;pointer-events:auto;}
+        .ndb-bubble-wrap{position:relative;margin-bottom:8px;max-width:252px;min-width:160px;}
+        .ndb-bubble{position:relative;padding:9px 12px;border-radius:16px;background:rgba(255,255,255,0.95);color:#1c212b;border:1px solid rgba(28,33,43,0.10);box-shadow:0 10px 28px rgba(15,23,42,0.18);cursor:pointer;}
+        html[data-theme="dark"] .ndb-bubble{background:rgba(28,31,38,0.95);color:#f3f5f8;border-color:rgba(255,255,255,0.14);box-shadow:0 12px 32px rgba(0,0,0,0.45);}
+        .ndb-bubble[data-state="warning"]{border-color:rgba(245,158,11,0.65);}
+        .ndb-bubble[data-state="error"],.ndb-bubble[data-state="spend"]{border-color:rgba(244,63,94,0.7);}
+        .ndb-bubble[data-state="recharge"]{border-color:rgba(16,185,129,0.7);}
+        .ndb-bubble::after{content:"";position:absolute;left:50%;bottom:-6px;width:11px;height:11px;background:inherit;border-right:1px solid;border-bottom:1px solid;border-color:inherit;transform:translateX(-50%) rotate(45deg);}
+        .ndb-b-head{display:flex;align-items:center;justify-content:space-between;gap:8px;}
+        .ndb-b-left{display:flex;align-items:center;gap:6px;}
+        .ndb-dot{width:8px;height:8px;border-radius:50%;background:#10b981;box-shadow:0 0 0 3px rgba(16,185,129,0.2);}
+        .ndb-dot[data-state="warning"]{background:#f59e0b;box-shadow:0 0 0 3px rgba(245,158,11,0.25);}
+        .ndb-dot[data-state="error"]{background:#ef4444;box-shadow:0 0 0 3px rgba(239,68,68,0.25);}
+        .ndb-amount{font-size:16px;font-weight:700;font-variant-numeric:tabular-nums;}
+        .ndb-tag{font-size:10px;font-weight:600;padding:1px 6px;border-radius:999px;background:rgba(245,197,66,0.22);color:#9a6700;}
+        html[data-theme="dark"] .ndb-tag{color:#fde047;}
+        .ndb-mood{margin-top:4px;font-size:11.5px;opacity:0.76;}
+        .ndb-details{margin-top:8px;padding-top:8px;border-top:1px solid rgba(127,127,127,0.2);font-size:11.5px;display:flex;flex-direction:column;gap:4px;}
+        .ndb-row{display:flex;justify-content:space-between;gap:12px;}
+        .ndb-row-k{opacity:0.65;}
+        .ndb-row-v{font-weight:600;font-variant-numeric:tabular-nums;}
+        .ndb-pet-box{position:relative;width:116px;height:116px;display:flex;align-items:center;justify-content:center;cursor:grab;touch-action:none;}
+        .ndb-shadow{position:absolute;bottom:3px;width:62%;height:12px;border-radius:50%;background:radial-gradient(ellipse at center,rgba(0,0,0,0.28),transparent 72%);}
+        .ndb-pet-wrap{position:relative;width:100%;height:100%;transform-origin:50% 88%;}
+        .ndb-pet-img{width:100%;height:100%;object-fit:contain;pointer-events:none;filter:drop-shadow(0 8px 16px rgba(0,0,0,0.22));}
+        .ndb-pet-wrap[data-anim="idle"]{animation:ndb-breathe 3.4s ease-in-out infinite;}
+        .ndb-pet-wrap[data-anim="bounce"]{animation:ndb-jelly .56s cubic-bezier(.22,1,.36,1);}
+        .ndb-pet-wrap[data-anim="hurt"]{animation:ndb-hurt .58s ease-in-out;}
+        .ndb-pet-wrap[data-anim="recharge"]{animation:ndb-celebrate .76s cubic-bezier(.22,1,.36,1);}
+        .ndb-pet-wrap[data-anim="low"]{animation:ndb-wobble 2.8s ease-in-out infinite;}
+        .ndb-float{position:absolute;top:4px;left:50%;transform:translateX(-50%);font-size:16px;font-weight:800;font-variant-numeric:tabular-nums;white-space:nowrap;animation:ndb-float-up 1.45s cubic-bezier(.16,1,.3,1) forwards;}
+        .ndb-float[data-kind="spend"]{color:#f43f5e;}
+        .ndb-float[data-kind="recharge"]{color:#10b981;}
+        .ndb-sweat{position:absolute;top:16%;right:14%;width:16px;height:20px;}
+        @keyframes ndb-breathe{0%,100%{transform:translateY(0) scale(1,1);}50%{transform:translateY(-3px) scale(1.022,0.982);}}
+        @keyframes ndb-jelly{0%{transform:scale(1,1);}22%{transform:scale(1.16,0.84) translateY(5px);}48%{transform:scale(0.90,1.12) translateY(-10px);}100%{transform:scale(1,1);}}
+        @keyframes ndb-hurt{0%{transform:translateX(0);}20%{transform:translateX(-6px) rotate(-5deg);filter:drop-shadow(0 0 10px rgba(244,63,94,0.8));}45%{transform:translateX(6px) rotate(5deg);}70%{transform:translateX(-3px);}100%{transform:translateX(0);filter:none;}}
+        @keyframes ndb-celebrate{0%{transform:translateY(0);}40%{transform:translateY(-18px) scale(0.94,1.08);}70%{transform:translateY(2px) scale(1.08,0.92);}100%{transform:translateY(0);}}
+        @keyframes ndb-wobble{0%,100%{transform:rotate(0);}25%{transform:rotate(-2.5deg);}75%{transform:rotate(2.5deg);}}
+        @keyframes ndb-float-up{0%{opacity:0;transform:translate(-50%,6px);}20%{opacity:1;transform:translate(-50%,-10px);}100%{opacity:0;transform:translate(-50%,-48px);}}
+      `;
+      document.head.appendChild(style);
+
+      let animTimer = null;
+      function setTransientAnim(kind, ms) {
+        clearTimeout(animTimer);
+        state.anim = kind;
+        render();
+        animTimer = setTimeout(() => { state.anim = 'idle'; render(); }, ms || 750);
+      }
+
+      function addFloat(text, kind) {
+        const id = Math.random().toString(36).slice(2);
+        state.floats.push({ id, text, kind });
+        render();
+        setTimeout(() => {
+          state.floats = state.floats.filter(f => f.id !== id);
+          render();
+        }, 1500);
+      }
+
+      function applySnap(data) {
+        state.snap = data;
+        const p = data.primary;
+        if (data.deltaSeq > state.lastDeltaSeq) {
+          state.lastDeltaSeq = data.deltaSeq;
+          if (data.lastDelta < 0) {
+            const v = Math.abs(data.lastDelta).toFixed(2);
+            addFloat('-¥' + v, 'spend');
+            state.mood = '刚花了 ¥' + v + '，蛋微微一抖~';
+            setTransientAnim('hurt', 750);
+            return;
+          } else if (data.lastDelta > 0) {
+            const v = data.lastDelta.toFixed(2);
+            addFloat('+¥' + v, 'recharge');
+            state.mood = '充值 +¥' + v + '！蛋满血复活啦！';
+            setTransientAnim('recharge', 950);
+            return;
+          }
+        }
+        if (p && p.total <= state.lowThreshold) {
+          state.mood = '余额告急，快喂蛋充值！';
+        } else if (data.status === 'ok') {
+          state.mood = '稳如老蛋，放心造~';
+        }
+        render();
+      }
+
+      async function poll(force) {
+        try {
+          const res = await fetch('/naidan-balance/api/balance' + (force ? '?refresh=1' : ''));
+          const data = await res.json();
+          applySnap(data);
+        } catch (err) {
+          statusEl.textContent = '接口错误：' + err.message;
+        }
+      }
+
+      function render() {
+        const s = state.snap;
+        const p = s.primary;
+        const isLow = s.status === 'ok' && p && p.total <= state.lowThreshold;
+        const dot = s.status === 'error' ? 'error' : isLow ? 'warning' : 'ok';
+        const bState = state.anim === 'hurt' ? 'spend' : state.anim === 'recharge' ? 'recharge' : dot;
+        const amt = p ? '¥' + Number(p.total).toFixed(2) : (s.status === 'error' ? '余额不可用' : '查询中…');
+        const effectiveAnim = state.anim !== 'idle' ? state.anim : (isLow ? 'low' : 'idle');
+
+        mount.innerHTML = `
+          <div class="ndb-root" style="right:${state.right}px;bottom:${state.bottom}px;">
+            <div class="ndb-stage">
+              <div class="ndb-bubble-wrap">
+                <div class="ndb-bubble" data-state="${bState}" id="ndb-bubble-btn">
+                  <div class="ndb-b-head">
+                    <div class="ndb-b-left">
+                      <span class="ndb-dot" data-state="${dot}"></span>
+                      <span class="ndb-amount">${amt}</span>
+                    </div>
+                    <span class="ndb-tag">${state.expanded ? '收起' : 'DS 余额'}</span>
+                  </div>
+                  <div class="ndb-mood">${state.mood}</div>
+                  ${state.expanded && p ? `
+                    <div class="ndb-details">
+                      <div class="ndb-row"><span class="ndb-row-k">充值余额</span><span class="ndb-row-v">¥${Number(p.toppedUp).toFixed(2)}</span></div>
+                      <div class="ndb-row"><span class="ndb-row-k">赠送余额</span><span class="ndb-row-v">¥${Number(p.granted).toFixed(2)}</span></div>
+                      <div class="ndb-row"><span class="ndb-row-k">本次已花</span><span class="ndb-row-v">¥${Number(s.sessionSpent || 0).toFixed(2)}</span></div>
+                    </div>` : ''}
+                </div>
+              </div>
+              <div class="ndb-pet-box" id="ndb-pet-btn">
+                ${state.floats.map(f => `<span class="ndb-float" data-kind="${f.kind}">${f.text}</span>`).join('')}
+                <div class="ndb-shadow"></div>
+                <div class="ndb-pet-wrap" data-anim="${effectiveAnim}">
+                  <img class="ndb-pet-img" src="/naidan-balance/assets/naidan.png" alt="奶蛋" />
+                  ${(isLow || state.anim === 'hurt') ? '<svg class="ndb-sweat" viewBox="0 0 24 30" fill="none"><path d="M12 2C12 2 21 13.2 21 19.2C21 24.1 17 28 12 28C7 28 3 24.1 3 19.2C3 13.2 12 2 12 2Z" fill="#60a5fa" stroke="#eff6ff" stroke-width="2"/></svg>' : ''}
+                </div>
+              </div>
+            </div>
+          </div>`;
+
+        document.getElementById('ndb-bubble-btn').onclick = () => {
+          state.expanded = !state.expanded;
+          render();
+        };
+        document.getElementById('ndb-pet-btn').onclick = () => {
+          state.mood = 'duang~ 帮你刷新最新余额！';
+          setTransientAnim('bounce', 600);
+          poll(true);
+        };
+      }
+
+      async function simulate(action) {
+        const res = await fetch('/naidan-balance/api/simulate?action=' + encodeURIComponent(action), { method: 'POST' });
+        if (res.ok) {
+          const data = await res.json();
+          applySnap(data);
+        }
+      }
+
+      document.getElementById('btn-spend-sm').onclick = () => simulate('spend-sm');
+      document.getElementById('btn-spend-lg').onclick = () => simulate('spend-lg');
+      document.getElementById('btn-recharge').onclick = () => simulate('recharge');
+      document.getElementById('btn-low').onclick = () => simulate('low');
+      document.getElementById('btn-reset').onclick = () => simulate('reset');
+      document.getElementById('btn-theme').onclick = () => {
+        const html = document.documentElement;
+        html.setAttribute('data-theme', html.getAttribute('data-theme') === 'dark' ? 'light' : 'dark');
+      };
+
+      poll(true);
+    })();
+  </script>
+</body>
+</html>
