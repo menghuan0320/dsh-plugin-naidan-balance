@@ -1,6 +1,6 @@
 {
   "name": "dsh-plugin-naidan-balance",
-  "version": "1.1.4",
+  "version": "1.2.0",
   "description": "圆滚滚奶蛋 DeepSeek 余额桌宠插件 for DeepSeek Harness (DSH) — 气泡实时看余额、扣费抖动飘字、充值欢呼、自由拖拽。",
   "type": "module",
   "main": "./index.js",
@@ -39,6 +39,7 @@
     "client.js",
     "cordis.patch.yml",
     "icon.svg",
+    "desktop.html",
     "preview.html",
     "desktop",
     "assets",

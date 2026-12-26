@@ -25,6 +25,7 @@ export const inject = ['credentials', 'webServer']
 export const ROUTE_PREFIX = '/naidan-balance'
 export const BALANCE_API_PATH = `${ROUTE_PREFIX}/api/balance`
 export const DESKTOP_API_PATH = `${ROUTE_PREFIX}/api/desktop`
+export const DESKTOP_HTML_PATH = `${ROUTE_PREFIX}/desktop.html`
 export const ASSET_NAIDAN_PATH = `${ROUTE_PREFIX}/assets/naidan.png`
 export const ASSET_ICON_PATH = `${ROUTE_PREFIX}/assets/icon-180.png`
 export const PREVIEW_PATH = `${ROUTE_PREFIX}/preview`
@@ -33,6 +34,7 @@ const PACKAGE_ROOT = fileURLToPath(new URL('.', import.meta.url))
 const NAIDAN_PNG_FILE = resolve(PACKAGE_ROOT, 'assets', 'naidan.png')
 const ICON_PNG_FILE = resolve(PACKAGE_ROOT, 'assets', 'icon-180.png')
 const PREVIEW_HTML_FILE = resolve(PACKAGE_ROOT, 'preview.html')
+const DESKTOP_HTML_FILE = resolve(PACKAGE_ROOT, 'desktop.html')
 
 export const DEFAULTS = Object.freeze({
   apiKeyEnv: 'DEEPSEEK_API_KEY',
@@ -388,6 +390,7 @@ export function apply(ctx, rawConfig = {}) {
     const unregisterApi = ctx.webServer.register({
       kind: 'exact',
       path: BALANCE_API_PATH,
+      auth: 'anonymous',
       handler: async (req, res) => {
         if (req.method !== 'GET' && req.method !== 'HEAD') {
           sendJson(res, 405, { error: 'method not allowed' }, req.method)
@@ -449,7 +452,15 @@ export function apply(ctx, rawConfig = {}) {
       handler: (req, res) => sendStaticFile(req, res, PREVIEW_HTML_FILE, 'text/html; charset=utf-8', 'no-cache'),
     })
 
+    const unregisterDesktopHtml = ctx.webServer.register({
+      kind: 'exact',
+      path: DESKTOP_HTML_PATH,
+      auth: 'anonymous',
+      handler: (req, res) => sendStaticFile(req, res, DESKTOP_HTML_FILE, 'text/html; charset=utf-8', 'no-cache'),
+    })
+
     return () => {
+      try { unregisterDesktopHtml?.() } catch { /* ignore */ }
       try { unregisterPreview?.() } catch { /* ignore */ }
       try { unregisterIcon?.() } catch { /* ignore */ }
       try { unregisterPng?.() } catch { /* ignore */ }

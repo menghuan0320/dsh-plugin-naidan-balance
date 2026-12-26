@@ -8,6 +8,7 @@ import {
   ASSET_NAIDAN_PATH,
   BALANCE_API_PATH,
   DESKTOP_API_PATH,
+  DESKTOP_HTML_PATH,
   PREVIEW_PATH,
   apply,
   createBalanceTracker,
@@ -130,6 +131,7 @@ test('host apply registers routes, never leaks API key, and serves assets', asyn
     apply(fakeCtx, { refreshMs: 60000, desktopFloat: false })
     assert.ok(routes.has(BALANCE_API_PATH))
     assert.ok(routes.has(DESKTOP_API_PATH))
+    assert.ok(routes.has(DESKTOP_HTML_PATH))
     assert.ok(routes.has(ASSET_NAIDAN_PATH))
     assert.ok(routes.has(PREVIEW_PATH))
 
@@ -229,6 +231,10 @@ test('desktop-host syncs state safely, handles refresh triggers, and ps1 has UTF
   assert.equal(ps1Bytes[0], 0xef, 'naidan-desktop.ps1 must have UTF-8 BOM for Windows PowerShell 5.1')
   assert.equal(ps1Bytes[1], 0xbb)
   assert.equal(ps1Bytes[2], 0xbf)
+  const wvBytes = await readFile(resolve(ROOT, 'desktop', 'naidan-webview2.ps1'))
+  assert.equal(wvBytes[0], 0xef, 'naidan-webview2.ps1 must have UTF-8 BOM for Windows PowerShell 5.1')
+  assert.equal(wvBytes[1], 0xbb)
+  assert.equal(wvBytes[2], 0xbf)
 
   const dir = await mkdtemp(join(tmpdir(), 'naidan-desktop-test-'))
   try {
@@ -261,7 +267,9 @@ test('desktop-host syncs state safely, handles refresh triggers, and ps1 has UTF
 
     assert.equal(ctrl.start(), true)
     assert.ok(spawned && spawned.args.includes('-STA'))
+    assert.ok(spawned.args.some((a) => String(a).includes('naidan-webview2.ps1')))
     assert.equal(ctrl.status().active, true)
+    assert.equal(ctrl.status().renderer, 'webview2')
 
     ctrl.dispose()
     assert.equal(killed, true)

@@ -1,0 +1,702 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>奶蛋 DeepSeek 余额桌宠</title>
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: transparent !important;
+      user-select: none;
+      -webkit-user-select: none;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    * { box-sizing: border-box; }
+
+    /* Center pet + bubble anchored cleanly to bottom of the tight desktop window */
+    .ndb-shell {
+      position: fixed;
+      inset: 0;
+      display: flex;
+      align-items: flex-end;
+      justify-content: center;
+      padding: 16px 14px 12px 14px;
+      background: transparent;
+    }
+
+    /* === VERBATIM v1.0.0 CSS === */
+    .ndb-root { pointer-events: none; }
+    .ndb-stage { position: relative; display: flex; flex-direction: column; align-items: center; pointer-events: auto; }
+
+    /* Speech Bubble */
+    .ndb-bubble-wrap { position: relative; margin-bottom: 8px; max-width: 252px; min-width: 158px; transition: transform .22s cubic-bezier(.22,1,.36,1), opacity .2s ease; }
+    .ndb-bubble {
+      position: relative; padding: 9px 12px; border-radius: 16px;
+      background: rgba(255,255,255,0.94); color: #1c212b;
+      border: 1px solid rgba(28,33,43,0.10);
+      box-shadow: 0 10px 26px rgba(15,23,42,0.18), 0 2px 6px rgba(15,23,42,0.08);
+      backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+      cursor: pointer; transition: border-color .2s, box-shadow .2s, transform .15s;
+    }
+    .ndb-bubble:hover { box-shadow: 0 12px 30px rgba(15,23,42,0.22), 0 2px 8px rgba(15,23,42,0.10); }
+    html[data-theme="dark"] .ndb-bubble {
+      background: rgba(28,31,38,0.94); color: #f3f5f8;
+      border-color: rgba(255,255,255,0.14);
+      box-shadow: 0 12px 28px rgba(0,0,0,0.46);
+    }
+    .ndb-bubble[data-state="warning"] { border-color: rgba(245,158,11,0.62); }
+    .ndb-bubble[data-state="error"] { border-color: rgba(239,68,68,0.62); }
+    .ndb-bubble[data-state="spend"] { border-color: rgba(244,63,94,0.68); }
+    .ndb-bubble[data-state="recharge"] { border-color: rgba(16,185,129,0.68); }
+    .ndb-bubble::after {
+      content: ""; position: absolute; left: 50%; bottom: -6px; width: 11px; height: 11px;
+      background: inherit; border-right: 1px solid; border-bottom: 1px solid; border-color: inherit;
+      transform: translateX(-50%) rotate(45deg); border-radius: 0 0 2px 0;
+    }
+
+    .ndb-b-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .ndb-b-left { display: flex; align-items: center; gap: 6px; min-width: 0; }
+    .ndb-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: #10b981; box-shadow: 0 0 0 3px rgba(16,185,129,0.18); }
+    .ndb-dot[data-state="loading"] { background: #38bdf8; box-shadow: 0 0 0 3px rgba(56,189,248,0.22); animation: ndb-pulse 1.1s ease-in-out infinite; }
+    .ndb-dot[data-state="warning"] { background: #f59e0b; box-shadow: 0 0 0 3px rgba(245,158,11,0.22); }
+    .ndb-dot[data-state="error"] { background: #ef4444; box-shadow: 0 0 0 3px rgba(239,68,68,0.22); }
+    .ndb-amount { font-size: 16px; font-weight: 700; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; white-space: nowrap; line-height: 1.2; }
+    .ndb-tag { font-size: 10px; font-weight: 600; padding: 1px 6px; border-radius: 999px; background: rgba(245,197,66,0.22); color: #9a6700; white-space: nowrap; }
+    html[data-theme="dark"] .ndb-tag { background: rgba(245,197,66,0.18); color: #fde047; }
+    .ndb-mood { margin-top: 4px; font-size: 11.5px; line-height: 1.4; opacity: 0.76; word-break: break-word; }
+
+    /* Expanded Detail Drawer */
+    .ndb-details { margin-top: 8px; padding-top: 8px; border-top: 1px solid rgba(127,127,127,0.18); font-size: 11.5px; display: flex; flex-direction: column; gap: 4px; cursor: default; }
+    .ndb-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+    .ndb-row-k { opacity: 0.65; }
+    .ndb-row-v { font-weight: 600; font-variant-numeric: tabular-nums; }
+    .ndb-err-box { font-size: 11px; line-height: 1.45; color: #ef4444; background: rgba(239,68,68,0.08); padding: 6px 8px; border-radius: 8px; word-break: break-word; }
+    .ndb-actions { display: flex; align-items: center; gap: 6px; margin-top: 6px; }
+    .ndb-btn {
+      flex: 1; appearance: none; border: 1px solid rgba(127,127,127,0.22);
+      background: rgba(127,127,127,0.08); color: inherit; font: inherit;
+      font-size: 11px; font-weight: 600; padding: 5px 8px; border-radius: 8px;
+      cursor: pointer; text-align: center; text-decoration: none;
+      transition: background .15s, border-color .15s; white-space: nowrap;
+    }
+    .ndb-btn:hover { background: rgba(245,197,66,0.22); border-color: rgba(217,155,30,0.45); }
+    .ndb-btn-primary { background: rgba(245,197,66,0.28); border-color: rgba(217,155,30,0.5); }
+    .ndb-settings { margin-top: 6px; padding-top: 6px; border-top: 1px dashed rgba(127,127,127,0.2); display: flex; flex-direction: column; gap: 6px; }
+    .ndb-seg { display: flex; gap: 4px; }
+    .ndb-seg button {
+      flex: 1; appearance: none; border: 1px solid rgba(127,127,127,0.22);
+      background: transparent; color: inherit; font: inherit; font-size: 10.5px;
+      padding: 3px 6px; border-radius: 6px; cursor: pointer;
+    }
+    .ndb-seg button[data-active="true"] { background: rgba(245,197,66,0.32); border-color: rgba(217,155,30,0.65); font-weight: 700; }
+
+    /* Pet Body */
+    .ndb-pet-box { position: relative; display: flex; align-items: center; justify-content: center; cursor: grab; touch-action: none; }
+    .ndb-pet-box[data-dragging="true"] { cursor: grabbing; }
+    .ndb-shadow {
+      position: absolute; bottom: 3px; width: 62%; height: 12px; border-radius: 50%;
+      background: radial-gradient(ellipse at center, rgba(15,23,42,0.24) 0%, rgba(15,23,42,0) 72%);
+      pointer-events: none; transition: transform .2s ease, opacity .2s ease;
+    }
+    .ndb-pet-wrap { position: relative; display: block; transform-origin: 50% 88%; will-change: transform, filter; }
+    .ndb-pet-img { display: block; width: 100%; height: 100%; object-fit: contain; pointer-events: none; -webkit-user-drag: none; filter: drop-shadow(0 6px 12px rgba(15,23,42,0.18)); }
+    .ndb-pet-wrap[data-anim="idle"] { animation: ndb-breathe 3.4s ease-in-out infinite; }
+    .ndb-pet-wrap[data-anim="bounce"] { animation: ndb-jelly .56s cubic-bezier(.22,1,.36,1); }
+    .ndb-pet-wrap[data-anim="hurt"] { animation: ndb-hurt .58s ease-in-out; }
+    .ndb-pet-wrap[data-anim="recharge"] { animation: ndb-celebrate .76s cubic-bezier(.22,1,.36,1); }
+    .ndb-pet-wrap[data-anim="low"] { animation: ndb-wobble 2.8s ease-in-out infinite; }
+
+    /* Cute Overlays on Pet */
+    .ndb-sweat { position: absolute; top: 16%; right: 14%; width: 16px; height: 20px; pointer-events: none; animation: ndb-sweat-drop 1.4s ease-in-out infinite; }
+    .ndb-blush { position: absolute; top: 36%; left: 0; right: 0; height: 14px; pointer-events: none; display: flex; justify-content: space-between; padding: 0 18%; opacity: 0; transition: opacity .2s; }
+    .ndb-blush[data-show="true"] { opacity: 0.88; }
+    .ndb-blush span { width: 18px; height: 10px; border-radius: 50%; background: radial-gradient(circle, rgba(255,120,145,0.72) 0%, rgba(255,120,145,0) 72%); }
+    .ndb-sparkle { position: absolute; top: 2%; left: 8%; right: 8%; height: 26px; pointer-events: none; display: flex; justify-content: space-between; animation: ndb-sparkle-pop .85s ease-out forwards; }
+
+    /* Floating Delta Text */
+    .ndb-float {
+      position: absolute; top: 4px; left: 50%; transform: translateX(-50%);
+      font-size: 15px; font-weight: 800; font-variant-numeric: tabular-nums;
+      white-space: nowrap; pointer-events: none; text-shadow: 0 2px 6px rgba(0,0,0,0.26);
+      animation: ndb-float-up 1.45s cubic-bezier(.16,1,.3,1) forwards; z-index: 10;
+    }
+    .ndb-float[data-kind="spend"] { color: #f43f5e; }
+    .ndb-float[data-kind="recharge"] { color: #10b981; }
+
+    /* Hover Mini Bar */
+    .ndb-dock {
+      margin-top: 4px; display: flex; align-items: center; gap: 4px; padding: 3px 6px; border-radius: 999px;
+      background: rgba(255,255,255,0.90); color: #475569;
+      border: 1px solid rgba(15,23,42,0.10); box-shadow: 0 4px 12px rgba(15,23,42,0.12);
+      backdrop-filter: blur(8px); opacity: 0; transform: translateY(-3px);
+      transition: opacity .18s ease, transform .18s ease;
+    }
+    html[data-theme="dark"] .ndb-dock { background: rgba(28,31,38,0.90); color: #cbd5e1; border-color: rgba(255,255,255,0.14); }
+    .ndb-stage:hover .ndb-dock, .ndb-stage:focus-within .ndb-dock { opacity: 1; transform: translateY(0); }
+    .ndb-dock button { appearance: none; border: 0; background: transparent; color: inherit; font: inherit; font-size: 11px; padding: 2px 6px; border-radius: 999px; cursor: pointer; white-space: nowrap; }
+    .ndb-dock button:hover { background: rgba(245,197,66,0.25); }
+
+    /* Collapsed Pill */
+    .ndb-pill {
+      pointer-events: auto; display: inline-flex; align-items: center; gap: 7px; padding: 6px 12px; border-radius: 999px;
+      background: rgba(255,255,255,0.94); color: #1c212b; border: 1px solid rgba(28,33,43,0.12);
+      box-shadow: 0 8px 22px rgba(15,23,42,0.18); backdrop-filter: blur(10px); cursor: pointer;
+      font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; transition: transform .16s ease;
+    }
+    html[data-theme="dark"] .ndb-pill { background: rgba(28,31,38,0.94); color: #f3f5f8; border-color: rgba(255,255,255,0.14); }
+    .ndb-pill:hover { transform: translateY(-2px); }
+    .ndb-pill img { width: 20px; height: 20px; object-fit: contain; }
+
+    /* Exact v1.0.0 Keyframes */
+    @keyframes ndb-pulse { 0%,100% { opacity: 1; transform: scale(1); } 50% { opacity: .45; transform: scale(.82); } }
+    @keyframes ndb-breathe { 0%,100% { transform: translateY(0) scale(1,1); } 50% { transform: translateY(-3px) scale(1.022,0.982); } }
+    @keyframes ndb-jelly {
+      0% { transform: scale(1,1); }
+      22% { transform: scale(1.16,0.84) translateY(5px); }
+      48% { transform: scale(0.90,1.12) translateY(-10px); }
+      72% { transform: scale(1.05,0.95) translateY(1px); }
+      100% { transform: scale(1,1) translateY(0); }
+    }
+    @keyframes ndb-hurt {
+      0% { transform: translateX(0) rotate(0); filter: none; }
+      15% { transform: translateX(-6px) rotate(-5deg); filter: drop-shadow(0 0 10px rgba(244,63,94,0.75)) saturate(1.25); }
+      35% { transform: translateX(6px) rotate(5deg); filter: drop-shadow(0 0 12px rgba(244,63,94,0.75)); }
+      55% { transform: translateX(-4px) rotate(-3deg); }
+      75% { transform: translateX(4px) rotate(2deg); }
+      100% { transform: translateX(0) rotate(0); filter: none; }
+    }
+    @keyframes ndb-celebrate {
+      0% { transform: translateY(0) scale(1,1); }
+      20% { transform: translateY(4px) scale(1.12,0.88); }
+      45% { transform: translateY(-18px) scale(0.94,1.08) rotate(-4deg); }
+      65% { transform: translateY(2px) scale(1.08,0.92); }
+      82% { transform: translateY(-9px) scale(0.97,1.04) rotate(3deg); }
+      100% { transform: translateY(0) scale(1,1); }
+    }
+    @keyframes ndb-wobble { 0%,100% { transform: rotate(0deg) translateY(0); } 25% { transform: rotate(-2.5deg) translateY(1px); } 75% { transform: rotate(2.5deg) translateY(1px); } }
+    @keyframes ndb-float-up { 0% { opacity: 0; transform: translate(-50%,6px) scale(0.85); } 18% { opacity: 1; transform: translate(-50%,-10px) scale(1.08); } 100% { opacity: 0; transform: translate(-50%,-46px) scale(0.98); } }
+    @keyframes ndb-sweat-drop { 0%,100% { transform: translateY(0); opacity: 0.95; } 60% { transform: translateY(5px); opacity: 0.65; } }
+    @keyframes ndb-sparkle-pop { 0% { opacity: 0; transform: scale(0.5) translateY(6px); } 35% { opacity: 1; transform: scale(1.1) translateY(-2px); } 100% { opacity: 0; transform: scale(1.25) translateY(-14px); } }
+  </style>
+</head>
+<body>
+  <div class="ndb-shell">
+    <div id="mount" class="ndb-root"></div>
+  </div>
+
+  <script>
+    (function () {
+      var STORAGE_KEY = 'dsh-naidan-balance-desktop:v1';
+      var API_URL = '/naidan-balance/api/balance';
+      var NAIDAN_IMG = '/naidan-balance/assets/naidan.png';
+      var TOPUP_URL = 'https://platform.deepseek.com/top_up';
+      var POLL_MS = 15000;
+      var SIZE_MAP = { sm: 84, md: 108, lg: 136 };
+
+      var LINES = {
+        idle: ['稳如老蛋，放心造~', '蛋蛋帮你盯着余额呢', '戳我可以立刻刷新余额', '点气泡可以看明细哦'],
+        low: ['余额告急，快喂蛋充值！', '蛋快饿扁了，余额偏低~', '省着点用，蛋有点慌！'],
+        depleted: ['余额耗尽啦！快去充点吧', '一滴不剩了，蛋已石化…'],
+        spend: ['哎呀，又花了一点点！', 'Token 燃烧中，蛋微微一抖', '刚扣费啦，正在努力干活~'],
+        recharge: ['哇！余额变多了，蛋复活了！', '感谢老板投喂，满血开工！'],
+        click: ['弹一下~ 帮你查最新余额！', 'duang！刷新中…', '别戳啦，蛋要滚走了~'],
+        error: ['查余额失败，点我重试', '请检查 DEEPSEEK_API_KEY 配置'],
+      };
+
+      function postHost(msg) {
+        try {
+          if (window.chrome && window.chrome.webview) {
+            window.chrome.webview.postMessage(JSON.stringify(msg));
+          }
+        } catch (e) {}
+      }
+
+      function loadPrefs() {
+        var def = { size: 'md', showBubble: true, collapsed: false, sound: true, lowThreshold: 5, dark: true };
+        try {
+          var raw = localStorage.getItem(STORAGE_KEY);
+          if (!raw) return def;
+          var p = JSON.parse(raw);
+          return {
+            size: SIZE_MAP[p.size] ? p.size : def.size,
+            showBubble: typeof p.showBubble === 'boolean' ? p.showBubble : def.showBubble,
+            collapsed: typeof p.collapsed === 'boolean' ? p.collapsed : def.collapsed,
+            sound: typeof p.sound === 'boolean' ? p.sound : def.sound,
+            lowThreshold: Number.isFinite(p.lowThreshold) && p.lowThreshold >= 0 ? p.lowThreshold : def.lowThreshold,
+            dark: typeof p.dark === 'boolean' ? p.dark : def.dark,
+          };
+        } catch (e) { return def; }
+      }
+
+      function savePrefs(p) {
+        try { localStorage.setItem(STORAGE_KEY, JSON.stringify(p)); } catch (e) {}
+      }
+
+      function pickLine(kind) {
+        var list = LINES[kind] || LINES.idle;
+        return list[Math.floor(Math.random() * list.length)];
+      }
+
+      function currencySymbol(cur) {
+        if (cur === 'USD') return '$';
+        if (cur === 'CNY' || !cur) return '¥';
+        return cur + ' ';
+      }
+
+      function formatMoney(val, cur) {
+        var n = Number(val);
+        if (!Number.isFinite(n)) return '--';
+        return currencySymbol(cur) + n.toFixed(2);
+      }
+
+      /* === EXACT VERBATIM v1.0.0 Web Audio playTone === */
+      function playTone(kind) {
+        try {
+          var AC = window.AudioContext || window.webkitAudioContext;
+          if (!AC) return;
+          var ctx = new AC();
+          var osc = ctx.createOscillator();
+          var gain = ctx.createGain();
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          var now = ctx.currentTime;
+          if (kind === 'bounce') {
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(340, now);
+            osc.frequency.exponentialRampToValueAtTime(620, now + 0.09);
+            osc.frequency.exponentialRampToValueAtTime(420, now + 0.16);
+            gain.gain.setValueAtTime(0.08, now);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+            osc.start(now);
+            osc.stop(now + 0.19);
+          } else if (kind === 'spend') {
+            osc.type = 'triangle';
+            osc.frequency.setValueAtTime(310, now);
+            osc.frequency.exponentialRampToValueAtTime(175, now + 0.14);
+            gain.gain.setValueAtTime(0.08, now);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+            osc.start(now);
+            osc.stop(now + 0.17);
+          } else if (kind === 'recharge') {
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(440, now);
+            osc.frequency.setValueAtTime(554, now + 0.07);
+            osc.frequency.setValueAtTime(659, now + 0.14);
+            gain.gain.setValueAtTime(0.09, now);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+            osc.start(now);
+            osc.stop(now + 0.3);
+          }
+          setTimeout(function () { try { ctx.close(); } catch (e) {} }, 450);
+        } catch (e) {}
+      }
+
+      var prefs = loadPrefs();
+      var snap = { status: 'loading', balance: null, primary: null, error: null, fetchedAt: 0, sessionSpent: 0, lastDelta: 0, deltaSeq: 0 };
+      var expanded = false;
+      var showSettings = false;
+      var anim = 'idle';
+      var mood = pickLine('idle');
+      var blush = false;
+      var lastDeltaSeq = 0;
+      var animTimer = null;
+      var dragging = false;
+      var tilt = 0;
+
+      var mount = document.getElementById('mount');
+      var stageEl = null;
+      var petWrapEl = null;
+      var petBoxEl = null;
+      var blushEl = null;
+      var bubbleWrapEl = null;
+
+      function applyTheme() {
+        document.documentElement.setAttribute('data-theme', prefs.dark ? 'dark' : 'light');
+      }
+
+      function syncWindowSize() {
+        requestAnimationFrame(function () {
+          var rect = mount.getBoundingClientRect();
+          var w = Math.max(150, Math.ceil(rect.width) + 34);
+          var h = Math.max(110, Math.ceil(rect.height) + 40);
+          postHost({ type: 'resize', width: w, height: h });
+        });
+      }
+
+      function setPetAnimState() {
+        if (!petWrapEl) return;
+        var primary = snap.primary;
+        var available = !!(snap.balance && snap.balance.is_available);
+        var isLow = snap.status === 'ok' && primary && (!available || primary.total <= prefs.lowThreshold);
+        var effectiveAnim = anim !== 'idle' ? anim : (isLow ? 'low' : 'idle');
+        var nextAttr = dragging ? 'none' : effectiveAnim;
+        if (petWrapEl.getAttribute('data-anim') !== nextAttr) {
+          petWrapEl.setAttribute('data-anim', nextAttr);
+        }
+        if (dragging) {
+          petWrapEl.style.transform = 'rotate(' + tilt.toFixed(1) + 'deg) scale(1.04, 0.96)';
+        } else {
+          petWrapEl.style.transform = '';
+        }
+        if (blushEl) blushEl.setAttribute('data-show', String(blush));
+      }
+
+      /* EXACT v1.0.0 triggerTransientAnim: does NOT destroy/recreate DOM node, so CSS animation does NOT snap-restart mid-bounce! */
+      function triggerTransientAnim(kind, durationMs) {
+        if (animTimer) clearTimeout(animTimer);
+        anim = kind;
+        setPetAnimState();
+        updateBubbleOnly();
+        animTimer = setTimeout(function () {
+          anim = 'idle';
+          blush = false;
+          setPetAnimState();
+          updateBubbleOnly();
+        }, durationMs || 700);
+      }
+
+      function spawnFloat(text, kind) {
+        if (!petBoxEl) return;
+        var el = document.createElement('span');
+        el.className = 'ndb-float';
+        el.setAttribute('data-kind', kind);
+        el.textContent = text;
+        petBoxEl.appendChild(el);
+        setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); }, 1500);
+      }
+
+      function escapeHtml(s) {
+        return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+      }
+
+      function buildBubbleHtml() {
+        if (!prefs.showBubble) return '';
+        var primary = snap.primary;
+        var available = !!(snap.balance && snap.balance.is_available);
+        var isLow = snap.status === 'ok' && primary && (!available || primary.total <= prefs.lowThreshold);
+        var dotState = snap.status === 'loading' ? 'loading' : snap.status === 'error' ? 'error' : isLow ? 'warning' : 'ok';
+        var bubbleState = anim === 'hurt' ? 'spend' : anim === 'recharge' ? 'recharge' : dotState;
+        var displayAmount = snap.status === 'loading' && !primary ? '查询中…'
+          : snap.status === 'error' && !primary ? '余额不可用'
+          : primary ? formatMoney(primary.total, primary.currency) : '暂无余额';
+        var cur = primary ? primary.currency : 'CNY';
+
+        var detailsHtml = '';
+        if (expanded) {
+          detailsHtml += '<div class="ndb-details" data-stop="1">';
+          if (snap.status === 'error' && snap.error) {
+            detailsHtml += '<div class="ndb-err-box">' + escapeHtml(snap.error) + '</div>';
+          }
+          if (primary) {
+            detailsHtml += '<div class="ndb-row"><span class="ndb-row-k">充值余额</span><span class="ndb-row-v">' + formatMoney(primary.toppedUp, cur) + '</span></div>';
+            detailsHtml += '<div class="ndb-row"><span class="ndb-row-k">赠送余额</span><span class="ndb-row-v">' + formatMoney(primary.granted, cur) + '</span></div>';
+            detailsHtml += '<div class="ndb-row"><span class="ndb-row-k">本次已花</span><span class="ndb-row-v">' + formatMoney(snap.sessionSpent || 0, cur) + '</span></div>';
+          }
+          if (snap.fetchedAt > 0) {
+            detailsHtml += '<div class="ndb-row"><span class="ndb-row-k">更新于</span><span class="ndb-row-v">' + new Date(snap.fetchedAt).toLocaleTimeString() + '</span></div>';
+          }
+          detailsHtml += '<div class="ndb-actions">'
+            + '<button type="button" class="ndb-btn ndb-btn-primary" data-act="refresh">刷新</button>'
+            + '<button type="button" class="ndb-btn" data-act="topup">去充值</button>'
+            + '<button type="button" class="ndb-btn" data-act="settings">设置</button>'
+            + '</div>';
+          if (showSettings) {
+            detailsHtml += '<div class="ndb-settings">'
+              + '<div class="ndb-row"><span class="ndb-row-k">奶蛋大小</span><div class="ndb-seg">'
+              + [['sm', '小'], ['md', '中'], ['lg', '大']].map(function (it) {
+                  return '<button type="button" data-size="' + it[0] + '" data-active="' + (prefs.size === it[0]) + '">' + it[1] + '</button>';
+                }).join('')
+              + '</div></div>'
+              + '<div class="ndb-row"><span class="ndb-row-k">低余额提醒</span><div class="ndb-seg">'
+              + [2, 5, 10, 20].map(function (v) {
+                  return '<button type="button" data-low="' + v + '" data-active="' + (prefs.lowThreshold === v) + '">¥' + v + '</button>';
+                }).join('')
+              + '</div></div>'
+              + '<div class="ndb-actions">'
+              + '<button type="button" class="ndb-btn" data-act="sound">' + (prefs.sound ? '音效：开' : '音效：关') + '</button>'
+              + '<button type="button" class="ndb-btn" data-act="theme">' + (prefs.dark ? '浅色' : '深色') + '</button>'
+              + '<button type="button" class="ndb-btn" data-act="reset-pos">重置</button>'
+              + '</div></div>';
+          }
+          detailsHtml += '</div>';
+        }
+
+        return '<div class="ndb-bubble" data-state="' + bubbleState + '" data-act="toggle-expand">'
+          + '<div class="ndb-b-head"><div class="ndb-b-left">'
+          + '<span class="ndb-dot" data-state="' + dotState + '"></span>'
+          + '<span class="ndb-amount">' + escapeHtml(displayAmount) + '</span>'
+          + '</div><span class="ndb-tag">' + (expanded ? '收起' : 'DS 余额') + '</span></div>'
+          + '<div class="ndb-mood">' + escapeHtml(mood) + '</div>'
+          + detailsHtml + '</div>';
+      }
+
+      function updateBubbleOnly() {
+        if (prefs.collapsed) {
+          renderFull();
+          return;
+        }
+        if (bubbleWrapEl) {
+          bubbleWrapEl.innerHTML = buildBubbleHtml();
+          syncWindowSize();
+        }
+        // Update sweat/sparkle overlays cleanly without touching petWrapEl animation!
+        if (petWrapEl) {
+          var primary = snap.primary;
+          var available = !!(snap.balance && snap.balance.is_available);
+          var isLow = snap.status === 'ok' && primary && (!available || primary.total <= prefs.lowThreshold);
+          var sweat = petWrapEl.querySelector('.ndb-sweat');
+          if (sweat) sweat.style.display = (isLow || anim === 'hurt') ? '' : 'none';
+          var sparkle = petWrapEl.querySelector('.ndb-sparkle');
+          if (sparkle) sparkle.style.display = (anim === 'recharge') ? '' : 'none';
+        }
+      }
+
+      function renderFull() {
+        applyTheme();
+        var primary = snap.primary;
+        var available = !!(snap.balance && snap.balance.is_available);
+        var isLow = snap.status === 'ok' && primary && (!available || primary.total <= prefs.lowThreshold);
+        var dotState = snap.status === 'loading' ? 'loading' : snap.status === 'error' ? 'error' : isLow ? 'warning' : 'ok';
+        var displayAmount = snap.status === 'loading' && !primary ? '查询中…'
+          : snap.status === 'error' && !primary ? '余额不可用'
+          : primary ? formatMoney(primary.total, primary.currency) : '暂无余额';
+
+        if (prefs.collapsed) {
+          stageEl = petWrapEl = petBoxEl = blushEl = bubbleWrapEl = null;
+          mount.innerHTML = '<button type="button" class="ndb-pill" data-act="uncollapse" title="召唤奶蛋桌宠">'
+            + '<img src="' + NAIDAN_IMG + '" alt="奶蛋" />'
+            + '<span class="ndb-dot" data-state="' + dotState + '"></span>'
+            + '<span>' + escapeHtml(displayAmount) + '</span></button>';
+          syncWindowSize();
+          return;
+        }
+
+        var petPx = SIZE_MAP[prefs.size] || SIZE_MAP.md;
+        mount.innerHTML = '<div class="ndb-stage">'
+          + '<div class="ndb-bubble-wrap">' + buildBubbleHtml() + '</div>'
+          + '<div class="ndb-pet-box" style="width:' + petPx + 'px;height:' + petPx + 'px;" title="拖拽移动 · 点击刷新余额">'
+          +   '<div class="ndb-shadow"></div>'
+          +   '<div class="ndb-pet-wrap" data-anim="idle" style="width:' + petPx + 'px;height:' + petPx + 'px;">'
+          +     '<img class="ndb-pet-img" src="' + NAIDAN_IMG + '" alt="奶蛋桌宠" draggable="false" />'
+          +     '<div class="ndb-blush" data-show="false"><span></span><span></span></div>'
+          +     '<svg class="ndb-sweat" style="display:none" viewBox="0 0 24 30" fill="none"><path d="M12 2 C12 2 21 13.2 21 19.2 C21 24.1 17 28 12 28 C7 28 3 24.1 3 19.2 C3 13.2 12 2 12 2 Z" fill="#60a5fa" stroke="#eff6ff" stroke-width="2"/><ellipse cx="8.5" cy="18" rx="2" ry="3.5" fill="rgba(255,255,255,0.65)"/></svg>'
+          +     '<div class="ndb-sparkle" style="display:none" aria-hidden="true"><span style="font-size:15px">✨</span><span style="font-size:13px;margin-top:4px">⭐</span></div>'
+          +   '</div>'
+          + '</div>'
+          + '<div class="ndb-dock" role="toolbar">'
+          +   '<button type="button" data-act="refresh">刷新</button>'
+          +   '<button type="button" data-act="toggle-bubble">' + (prefs.showBubble ? '隐气泡' : '显气泡') + '</button>'
+          +   '<button type="button" data-act="collapse">收起</button>'
+          + '</div>'
+          + '</div>';
+
+        stageEl = mount.querySelector('.ndb-stage');
+        bubbleWrapEl = mount.querySelector('.ndb-bubble-wrap');
+        petBoxEl = mount.querySelector('.ndb-pet-box');
+        petWrapEl = mount.querySelector('.ndb-pet-wrap');
+        blushEl = mount.querySelector('.ndb-blush');
+        bindPetPointer();
+        setPetAnimState();
+        updateBubbleOnly();
+        syncWindowSize();
+      }
+
+      // Pointer drag (moves native Windows window smoothly!) + click (exact v1.0.0 jelly bounce!)
+      function bindPetPointer() {
+        if (!petBoxEl) return;
+        var drag = { active: false, moved: false, startSX: 0, startSY: 0, lastSX: 0, lastSY: 0 };
+
+        petBoxEl.addEventListener('pointerdown', function (ev) {
+          if (ev.button !== 0) return;
+          ev.preventDefault();
+          try { petBoxEl.setPointerCapture(ev.pointerId); } catch (e) {}
+          drag.active = true;
+          drag.moved = false;
+          drag.startSX = ev.screenX;
+          drag.startSY = ev.screenY;
+          drag.lastSX = ev.screenX;
+          drag.lastSY = ev.screenY;
+          dragging = true;
+          petBoxEl.setAttribute('data-dragging', 'true');
+        });
+
+        petBoxEl.addEventListener('pointermove', function (ev) {
+          if (!drag.active) return;
+          var totalDx = ev.screenX - drag.startSX;
+          var totalDy = ev.screenY - drag.startSY;
+          if (Math.abs(totalDx) > 4 || Math.abs(totalDy) > 4) drag.moved = true;
+          if (!drag.moved) return;
+          var dx = ev.screenX - drag.lastSX;
+          var dy = ev.screenY - drag.lastSY;
+          drag.lastSX = ev.screenX;
+          drag.lastSY = ev.screenY;
+          tilt = Math.max(-14, Math.min(14, dx * 1.15));
+          setPetAnimState();
+          if (dx !== 0 || dy !== 0) {
+            postHost({ type: 'move-by', dx: dx, dy: dy });
+          }
+        });
+
+        function onUp(ev) {
+          if (!drag.active) return;
+          drag.active = false;
+          dragging = false;
+          tilt = 0;
+          petBoxEl.setAttribute('data-dragging', 'false');
+          try { petBoxEl.releasePointerCapture(ev.pointerId); } catch (e) {}
+          if (drag.moved) {
+            postHost({ type: 'save-pos' });
+            triggerTransientAnim('bounce', 560);
+          } else {
+            blush = true;
+            mood = pickLine('click');
+            triggerTransientAnim('bounce', 620);
+            if (prefs.sound) playTone('bounce');
+            fetchBalance(true).then(function () {
+              setTimeout(function () {
+                if (LINES.click.indexOf(mood) >= 0) {
+                  mood = pickLine('idle');
+                  updateBubbleOnly();
+                }
+              }, 1400);
+            });
+          }
+        }
+        petBoxEl.addEventListener('pointerup', onUp);
+        petBoxEl.addEventListener('pointercancel', onUp);
+      }
+
+      // Click delegation for bubble, details, settings, dock, and collapsed pill
+      mount.addEventListener('click', function (ev) {
+        var btn = ev.target.closest('[data-act],[data-size],[data-low]');
+        if (!btn) return;
+        if (btn.hasAttribute('data-size')) {
+          ev.stopPropagation();
+          prefs.size = btn.getAttribute('data-size');
+          savePrefs(prefs);
+          renderFull();
+          return;
+        }
+        if (btn.hasAttribute('data-low')) {
+          ev.stopPropagation();
+          prefs.lowThreshold = Number(btn.getAttribute('data-low'));
+          savePrefs(prefs);
+          updateBubbleOnly();
+          return;
+        }
+        var act = btn.getAttribute('data-act');
+        if (act === 'toggle-expand') {
+          if (ev.target.closest('[data-stop]')) return;
+          expanded = !expanded;
+          updateBubbleOnly();
+        } else if (act === 'refresh') {
+          ev.stopPropagation();
+          if (prefs.sound) playTone('bounce');
+          triggerTransientAnim('bounce', 580);
+          fetchBalance(true);
+        } else if (act === 'topup') {
+          ev.stopPropagation();
+          postHost({ type: 'open-url', url: TOPUP_URL });
+        } else if (act === 'settings') {
+          ev.stopPropagation();
+          showSettings = !showSettings;
+          updateBubbleOnly();
+        } else if (act === 'sound') {
+          ev.stopPropagation();
+          prefs.sound = !prefs.sound;
+          savePrefs(prefs);
+          if (prefs.sound) playTone('bounce');
+          updateBubbleOnly();
+        } else if (act === 'theme') {
+          ev.stopPropagation();
+          prefs.dark = !prefs.dark;
+          savePrefs(prefs);
+          applyTheme();
+          updateBubbleOnly();
+        } else if (act === 'reset-pos') {
+          ev.stopPropagation();
+          postHost({ type: 'reset-pos' });
+        } else if (act === 'toggle-bubble') {
+          prefs.showBubble = !prefs.showBubble;
+          savePrefs(prefs);
+          renderFull();
+        } else if (act === 'collapse') {
+          prefs.collapsed = true;
+          savePrefs(prefs);
+          renderFull();
+        } else if (act === 'uncollapse') {
+          prefs.collapsed = false;
+          savePrefs(prefs);
+          renderFull();
+        }
+      });
+
+      function applySnapshot(data) {
+        snap = data;
+        if (!data || typeof data !== 'object') return;
+        var primary = data.primary;
+
+        if (data.deltaSeq && data.deltaSeq > lastDeltaSeq) {
+          lastDeltaSeq = data.deltaSeq;
+          var delta = Number(data.lastDelta || 0);
+          var cur = primary ? primary.currency : 'CNY';
+          if (delta < 0) {
+            var spentStr = '-' + formatMoney(Math.abs(delta), cur);
+            spawnFloat(spentStr, 'spend');
+            mood = '刚花了 ' + formatMoney(Math.abs(delta), cur) + '，' + pickLine('spend');
+            triggerTransientAnim('hurt', 750);
+            if (prefs.sound) playTone('spend');
+            return;
+          } else if (delta > 0) {
+            var addStr = '+' + formatMoney(delta, cur);
+            spawnFloat(addStr, 'recharge');
+            mood = '充值 ' + addStr + '！' + pickLine('recharge');
+            blush = true;
+            triggerTransientAnim('recharge', 950);
+            if (prefs.sound) playTone('recharge');
+            return;
+          }
+        }
+
+        if (data.status === 'error') {
+          mood = pickLine('error');
+        } else if (data.status === 'ok' && primary) {
+          if (data.balance && !data.balance.is_available) {
+            mood = pickLine('depleted');
+          } else if (primary.total <= prefs.lowThreshold) {
+            mood = pickLine('low');
+          } else if (!mood || LINES.error.indexOf(mood) >= 0) {
+            mood = pickLine('idle');
+          }
+        }
+        setPetAnimState();
+        updateBubbleOnly();
+      }
+
+      function fetchBalance(force) {
+        var url = API_URL + (force ? '?refresh=1' : '');
+        return fetch(url, { headers: { Accept: 'application/json' } })
+          .then(function (res) {
+            if (!res.ok) throw new Error('HTTP ' + res.status);
+            return res.json();
+          })
+          .then(function (data) { applySnapshot(data); })
+          .catch(function (err) {
+            snap = Object.assign({}, snap, { status: 'error', error: String((err && err.message) || err), fetchedAt: Date.now() });
+            mood = pickLine('error');
+            updateBubbleOnly();
+          });
+      }
+
+      renderFull();
+      fetchBalance(true);
+      setInterval(function () { fetchBalance(false); }, POLL_MS);
+    })();
+  </script>
+</body>
+</html>
