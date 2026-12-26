@@ -193,7 +193,10 @@ $xaml = @"
         </TextBlock>
 
         <!-- Ground Shadow -->
-        <Ellipse Width="70" Height="11" VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="0,0,0,2" IsHitTestVisible="False">
+        <Ellipse x:Name="GroundShadow" Width="70" Height="11" VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="0,0,0,2" IsHitTestVisible="False" RenderTransformOrigin="0.5,0.5">
+          <Ellipse.RenderTransform>
+            <ScaleTransform x:Name="ShadowScale" ScaleX="1" ScaleY="1"/>
+          </Ellipse.RenderTransform>
           <Ellipse.Fill>
             <RadialGradientBrush>
               <GradientStop Color="#44000000" Offset="0"/>
@@ -216,9 +219,38 @@ $xaml = @"
                  Stretch="Uniform"
                  RenderOptions.BitmapScalingMode="HighQuality">
             <Image.Effect>
-              <DropShadowEffect BlurRadius="14" ShadowDepth="4" Direction="270" Opacity="0.24" Color="#000000"/>
+              <DropShadowEffect x:Name="PetDropShadow" BlurRadius="14" ShadowDepth="4" Direction="270" Opacity="0.24" Color="#000000"/>
             </Image.Effect>
           </Image>
+
+          <!-- Rosy Blush Cheeks on Click / Recharge -->
+          <Grid x:Name="BlushLayer" Opacity="0" IsHitTestVisible="False" VerticalAlignment="Top" Margin="18,40,18,0" Height="14">
+            <Ellipse Width="20" Height="11" HorizontalAlignment="Left">
+              <Ellipse.Fill>
+                <RadialGradientBrush>
+                  <GradientStop Color="#BBFF7891" Offset="0"/>
+                  <GradientStop Color="#00FF7891" Offset="1"/>
+                </RadialGradientBrush>
+              </Ellipse.Fill>
+            </Ellipse>
+            <Ellipse Width="20" Height="11" HorizontalAlignment="Right">
+              <Ellipse.Fill>
+                <RadialGradientBrush>
+                  <GradientStop Color="#BBFF7891" Offset="0"/>
+                  <GradientStop Color="#00FF7891" Offset="1"/>
+                </RadialGradientBrush>
+              </Ellipse.Fill>
+            </Ellipse>
+          </Grid>
+
+          <!-- Golden Sparkles on Recharge -->
+          <Grid x:Name="SparkleLayer" Opacity="0" IsHitTestVisible="False" VerticalAlignment="Top" Margin="6,0,6,0" Height="28">
+            <Grid.RenderTransform>
+              <TranslateTransform x:Name="SparkleShift" Y="0"/>
+            </Grid.RenderTransform>
+            <TextBlock Text="✨" FontSize="15" HorizontalAlignment="Left" VerticalAlignment="Top"/>
+            <TextBlock Text="⭐" FontSize="13" HorizontalAlignment="Right" VerticalAlignment="Bottom"/>
+          </Grid>
 
           <!-- Cute Sweat Drop for Spending / Low Balance -->
           <Canvas x:Name="SweatDrop" Visibility="Collapsed" IsHitTestVisible="False" Width="20" Height="26" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,14,12,0">
@@ -256,9 +288,14 @@ $btnTopUp      = $window.FindName('BtnTopUp')
 $btnTheme      = $window.FindName('BtnTheme')
 $petStage      = $window.FindName('PetStage')
 $petImage      = $window.FindName('PetImage')
+$petDropShadow = $window.FindName('PetDropShadow')
 $petScale      = $window.FindName('PetScale')
 $petRotate     = $window.FindName('PetRotate')
 $petTranslate  = $window.FindName('PetTranslate')
+$shadowScale   = $window.FindName('ShadowScale')
+$blushLayer    = $window.FindName('BlushLayer')
+$sparkleLayer  = $window.FindName('SparkleLayer')
+$sparkleShift  = $window.FindName('SparkleShift')
 $sweatDrop     = $window.FindName('SweatDrop')
 $floatDelta    = $window.FindName('FloatDelta')
 $floatShift    = $window.FindName('FloatDeltaShift')
@@ -412,44 +449,128 @@ function Apply-VisualTheme {
   $window.Topmost = [bool]$script:Prefs.topmost
 }
 
-function Play-BounceAnim {
-  $dur = New-Object System.Windows.Duration ([TimeSpan]::FromMilliseconds(160))
-  $ease = New-Object System.Windows.Media.Animation.QuadraticEase
+function New-SplineFrames([array]$pairs, [double]$x1 = 0.22, [double]$y1 = 1.0, [double]$x2 = 0.36, [double]$y2 = 1.0) {
+  $anim = New-Object System.Windows.Media.Animation.DoubleAnimationUsingKeyFrames
+  $spline = New-Object System.Windows.Media.Animation.KeySpline($x1, $y1, $x2, $y2)
+  foreach ($pair in $pairs) {
+    $kf = New-Object System.Windows.Media.Animation.SplineDoubleKeyFrame(
+      [double]$pair[1],
+      [System.Windows.Media.Animation.KeyTime]::FromTimeSpan([TimeSpan]::FromMilliseconds([int]$pair[0])),
+      $spline
+    )
+    $null = $anim.KeyFrames.Add($kf)
+  }
+  return $anim
+}
 
-  $sx = New-Object System.Windows.Media.Animation.DoubleAnimation(1.16, 1.0, [TimeSpan]::FromMilliseconds(420))
-  $sy = New-Object System.Windows.Media.Animation.DoubleAnimation(0.84, 1.0, [TimeSpan]::FromMilliseconds(420))
-  $ty = New-Object System.Windows.Media.Animation.DoubleAnimation(-12, 0, [TimeSpan]::FromMilliseconds(420))
-  $sx.EasingFunction = $ease; $sy.EasingFunction = $ease; $ty.EasingFunction = $ease
+$script:ResumeBreatheTimer = New-Object System.Windows.Threading.DispatcherTimer
+$script:ResumeBreatheTimer.Add_Tick({
+  $script:ResumeBreatheTimer.Stop()
+  Start-IdleBreathe
+})
+
+function Start-IdleBreathe {
+  $sine = New-Object System.Windows.Media.Animation.SineEase
+  $sine.EasingMode = [System.Windows.Media.Animation.EasingMode]::EaseInOut
+
+  $sx = New-Object System.Windows.Media.Animation.DoubleAnimation(1.0, 1.026, [TimeSpan]::FromSeconds(1.7))
+  $sx.AutoReverse = $true; $sx.RepeatBehavior = [System.Windows.Media.Animation.RepeatBehavior]::Forever; $sx.EasingFunction = $sine
+
+  $sy = New-Object System.Windows.Media.Animation.DoubleAnimation(1.0, 0.976, [TimeSpan]::FromSeconds(1.7))
+  $sy.AutoReverse = $true; $sy.RepeatBehavior = [System.Windows.Media.Animation.RepeatBehavior]::Forever; $sy.EasingFunction = $sine
+
+  $ty = New-Object System.Windows.Media.Animation.DoubleAnimation(0.0, -3.0, [TimeSpan]::FromSeconds(1.7))
+  $ty.AutoReverse = $true; $ty.RepeatBehavior = [System.Windows.Media.Animation.RepeatBehavior]::Forever; $ty.EasingFunction = $sine
+
+  $sh = New-Object System.Windows.Media.Animation.DoubleAnimation(1.0, 0.94, [TimeSpan]::FromSeconds(1.7))
+  $sh.AutoReverse = $true; $sh.RepeatBehavior = [System.Windows.Media.Animation.RepeatBehavior]::Forever; $sh.EasingFunction = $sine
+
   $petScale.BeginAnimation([System.Windows.Media.ScaleTransform]::ScaleXProperty, $sx)
   $petScale.BeginAnimation([System.Windows.Media.ScaleTransform]::ScaleYProperty, $sy)
   $petTranslate.BeginAnimation([System.Windows.Media.TranslateTransform]::YProperty, $ty)
+  $petTranslate.BeginAnimation([System.Windows.Media.TranslateTransform]::XProperty, $null)
+  $petRotate.BeginAnimation([System.Windows.Media.RotateTransform]::AngleProperty, $null)
+  $shadowScale.BeginAnimation([System.Windows.Media.ScaleTransform]::ScaleXProperty, $sh)
+  $petDropShadow.Color = [System.Windows.Media.Colors]::Black
+  $petDropShadow.Opacity = 0.24
+  $petDropShadow.BlurRadius = 14
+}
+
+function Schedule-IdleBreathe([int]$afterMs) {
+  $script:ResumeBreatheTimer.Stop()
+  $script:ResumeBreatheTimer.Interval = [TimeSpan]::FromMilliseconds($afterMs)
+  $script:ResumeBreatheTimer.Start()
+}
+
+function Flash-Blush([int]$holdMs = 560) {
+  $op = New-Object System.Windows.Media.Animation.DoubleAnimationUsingKeyFrames
+  $null = $op.KeyFrames.Add((New-Object System.Windows.Media.Animation.LinearDoubleKeyFrame(0.92, [System.Windows.Media.Animation.KeyTime]::FromTimeSpan([TimeSpan]::FromMilliseconds(100)))))
+  $null = $op.KeyFrames.Add((New-Object System.Windows.Media.Animation.LinearDoubleKeyFrame(0.92, [System.Windows.Media.Animation.KeyTime]::FromTimeSpan([TimeSpan]::FromMilliseconds($holdMs)))))
+  $null = $op.KeyFrames.Add((New-Object System.Windows.Media.Animation.LinearDoubleKeyFrame(0.0,  [System.Windows.Media.Animation.KeyTime]::FromTimeSpan([TimeSpan]::FromMilliseconds($holdMs + 240)))))
+  $blushLayer.BeginAnimation([System.Windows.UIElement]::OpacityProperty, $op)
+}
+
+function Play-BounceAnim {
+  # Exact v1.0.0 multi-stage jelly bounce: squash -> stretch jump -> rubbery rebound -> mini settle
+  $sx = New-SplineFrames @(@(0, 1.00), @(120, 1.18), @(270, 0.89), @(410, 1.07), @(505, 0.98), @(580, 1.00))
+  $sy = New-SplineFrames @(@(0, 1.00), @(120, 0.82), @(270, 1.14), @(410, 0.93), @(505, 1.02), @(580, 1.00))
+  $ty = New-SplineFrames @(@(0, 0.0),  @(120, 5.5),  @(270, -12.0), @(410, 1.8), @(505, -1.2), @(580, 0.0))
+  $sh = New-SplineFrames @(@(0, 1.00), @(120, 1.16), @(270, 0.78), @(410, 1.06), @(505, 0.97), @(580, 1.00))
+
+  $petScale.BeginAnimation([System.Windows.Media.ScaleTransform]::ScaleXProperty, $sx)
+  $petScale.BeginAnimation([System.Windows.Media.ScaleTransform]::ScaleYProperty, $sy)
+  $petTranslate.BeginAnimation([System.Windows.Media.TranslateTransform]::YProperty, $ty)
+  $shadowScale.BeginAnimation([System.Windows.Media.ScaleTransform]::ScaleXProperty, $sh)
+  Flash-Blush 540
+  Schedule-IdleBreathe 610
 }
 
 function Play-SpendAnim([string]$deltaStr) {
   $bubbleCard.BorderBrush = Convert-Brush '#CCF43F5E'
   $sweatDrop.Visibility = 'Visible'
+  $petDropShadow.Color = [System.Windows.Media.Color]::FromRgb(244, 63, 94)
+  $petDropShadow.Opacity = 0.78
+  $petDropShadow.BlurRadius = 18
 
-  $shake = New-Object System.Windows.Media.Animation.DoubleAnimationUsingKeyFrames
-  $null = $shake.KeyFrames.Add((New-Object System.Windows.Media.Animation.LinearDoubleKeyFrame(-7, [System.Windows.Media.Animation.KeyTime]::FromTimeSpan([TimeSpan]::FromMilliseconds(70)))))
-  $null = $shake.KeyFrames.Add((New-Object System.Windows.Media.Animation.LinearDoubleKeyFrame(7, [System.Windows.Media.Animation.KeyTime]::FromTimeSpan([TimeSpan]::FromMilliseconds(150)))))
-  $null = $shake.KeyFrames.Add((New-Object System.Windows.Media.Animation.LinearDoubleKeyFrame(-5, [System.Windows.Media.Animation.KeyTime]::FromTimeSpan([TimeSpan]::FromMilliseconds(230)))))
-  $null = $shake.KeyFrames.Add((New-Object System.Windows.Media.Animation.LinearDoubleKeyFrame(4, [System.Windows.Media.Animation.KeyTime]::FromTimeSpan([TimeSpan]::FromMilliseconds(310)))))
-  $null = $shake.KeyFrames.Add((New-Object System.Windows.Media.Animation.LinearDoubleKeyFrame(0, [System.Windows.Media.Animation.KeyTime]::FromTimeSpan([TimeSpan]::FromMilliseconds(420)))))
-  $petTranslate.BeginAnimation([System.Windows.Media.TranslateTransform]::XProperty, $shake)
+  $tx = New-SplineFrames @(@(0, 0), @(90, -6.5), @(200, 6.5), @(320, -4.5), @(435, 3.5), @(580, 0)) 0.4 0 0.6 1
+  $rt = New-SplineFrames @(@(0, 0), @(90, -5.5), @(200, 5.5), @(320, -3.5), @(435, 2.5), @(580, 0)) 0.4 0 0.6 1
+  $sx = New-SplineFrames @(@(0, 1.00), @(100, 1.10), @(260, 0.95), @(420, 1.04), @(580, 1.00))
+  $sy = New-SplineFrames @(@(0, 1.00), @(100, 0.90), @(260, 1.05), @(420, 0.96), @(580, 1.00))
+
+  $petTranslate.BeginAnimation([System.Windows.Media.TranslateTransform]::XProperty, $tx)
+  $petRotate.BeginAnimation([System.Windows.Media.RotateTransform]::AngleProperty, $rt)
+  $petScale.BeginAnimation([System.Windows.Media.ScaleTransform]::ScaleXProperty, $sx)
+  $petScale.BeginAnimation([System.Windows.Media.ScaleTransform]::ScaleYProperty, $sy)
 
   Show-FloatDelta $deltaStr '#F43F5E'
+  Schedule-IdleBreathe 640
 }
 
 function Play-RechargeAnim([string]$deltaStr) {
   $bubbleCard.BorderBrush = Convert-Brush '#CC10B981'
-  $hop = New-Object System.Windows.Media.Animation.DoubleAnimationUsingKeyFrames
-  $null = $hop.KeyFrames.Add((New-Object System.Windows.Media.Animation.LinearDoubleKeyFrame(-20, [System.Windows.Media.Animation.KeyTime]::FromTimeSpan([TimeSpan]::FromMilliseconds(180)))))
-  $null = $hop.KeyFrames.Add((New-Object System.Windows.Media.Animation.LinearDoubleKeyFrame(0, [System.Windows.Media.Animation.KeyTime]::FromTimeSpan([TimeSpan]::FromMilliseconds(340)))))
-  $null = $hop.KeyFrames.Add((New-Object System.Windows.Media.Animation.LinearDoubleKeyFrame(-11, [System.Windows.Media.Animation.KeyTime]::FromTimeSpan([TimeSpan]::FromMilliseconds(480)))))
-  $null = $hop.KeyFrames.Add((New-Object System.Windows.Media.Animation.LinearDoubleKeyFrame(0, [System.Windows.Media.Animation.KeyTime]::FromTimeSpan([TimeSpan]::FromMilliseconds(640)))))
-  $petTranslate.BeginAnimation([System.Windows.Media.TranslateTransform]::YProperty, $hop)
+  $sx = New-SplineFrames @(@(0, 1.00), @(150, 1.14), @(340, 0.92), @(500, 1.09), @(630, 0.96), @(780, 1.00))
+  $sy = New-SplineFrames @(@(0, 1.00), @(150, 0.86), @(340, 1.10), @(500, 0.91), @(630, 1.05), @(780, 1.00))
+  $ty = New-SplineFrames @(@(0, 0.0),  @(150, 4.5),  @(340, -19.0), @(500, 2.0), @(630, -9.5), @(780, 0.0))
+  $rt = New-SplineFrames @(@(0, 0.0),  @(340, -4.5), @(500, 0.0),  @(630, 3.5),  @(780, 0.0))
+  $sh = New-SplineFrames @(@(0, 1.00), @(150, 1.14), @(340, 0.72), @(500, 1.08), @(630, 0.84), @(780, 1.00))
 
+  $petScale.BeginAnimation([System.Windows.Media.ScaleTransform]::ScaleXProperty, $sx)
+  $petScale.BeginAnimation([System.Windows.Media.ScaleTransform]::ScaleYProperty, $sy)
+  $petTranslate.BeginAnimation([System.Windows.Media.TranslateTransform]::YProperty, $ty)
+  $petRotate.BeginAnimation([System.Windows.Media.RotateTransform]::AngleProperty, $rt)
+  $shadowScale.BeginAnimation([System.Windows.Media.ScaleTransform]::ScaleXProperty, $sh)
+
+  # Sparkles pop
+  $spOp = New-Object System.Windows.Media.Animation.DoubleAnimationUsingKeyFrames
+  $null = $spOp.KeyFrames.Add((New-Object System.Windows.Media.Animation.LinearDoubleKeyFrame(1.0, [System.Windows.Media.Animation.KeyTime]::FromTimeSpan([TimeSpan]::FromMilliseconds(220)))))
+  $null = $spOp.KeyFrames.Add((New-Object System.Windows.Media.Animation.LinearDoubleKeyFrame(0.0, [System.Windows.Media.Animation.KeyTime]::FromTimeSpan([TimeSpan]::FromMilliseconds(850)))))
+  $sparkleLayer.BeginAnimation([System.Windows.UIElement]::OpacityProperty, $spOp)
+  $spMv = New-Object System.Windows.Media.Animation.DoubleAnimation(6, -16, [TimeSpan]::FromMilliseconds(850))
+  $sparkleShift.BeginAnimation([System.Windows.Media.TranslateTransform]::YProperty, $spMv)
+
+  Flash-Blush 820
   Show-FloatDelta $deltaStr '#10B981'
+  Schedule-IdleBreathe 820
 }
 
 function Show-FloatDelta([string]$text, [string]$colorHex) {
@@ -589,12 +710,8 @@ function Place-Window([bool]$reset = $false) {
   }
 }
 
-# Gentle idle breathing animation
-$breatheY = New-Object System.Windows.Media.Animation.DoubleAnimation(0, -3.5, [TimeSpan]::FromSeconds(1.7))
-$breatheY.AutoReverse = $true
-$breatheY.RepeatBehavior = [System.Windows.Media.Animation.RepeatBehavior]::Forever
-$breatheY.EasingFunction = New-Object System.Windows.Media.Animation.SineEase
-$petTranslate.BeginAnimation([System.Windows.Media.TranslateTransform]::YProperty, $breatheY)
+# Gentle idle breathing animation (squash-stretch + float)
+Start-IdleBreathe
 
 # Bubble click toggles details
 $bubbleCard.Add_MouseLeftButtonUp({
