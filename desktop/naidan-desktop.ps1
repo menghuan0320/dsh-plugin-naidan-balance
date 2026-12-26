@@ -315,16 +315,16 @@ function Convert-Brush([string]$hex) {
   return (New-Object System.Windows.Media.BrushConverter).ConvertFromString($hex)
 }
 
-# Pre-synthesized lightweight 16-bit PCM WAV sounds (played async via SoundPlayer, zero external files)
+# Sample-exact 44.1kHz 16-bit PCM replication of v1.0.0 Web Audio exponential synth tones
 function New-SynthWavBytes([string]$kind) {
-  $sampleRate = 22050
-  $durationSec = if ($kind -eq 'recharge') { 0.30 } elseif ($kind -eq 'spend') { 0.17 } else { 0.18 }
-  $sampleCount = [int]($sampleRate * $durationSec)
+  $sampleRate = 44100
+  $durationSec = if ($kind -eq 'recharge') { 0.30 } elseif ($kind -eq 'spend') { 0.17 } else { 0.19 }
+  $sampleCount = [int]([Math]::Round($sampleRate * $durationSec))
   $ms = New-Object System.IO.MemoryStream
   $bw = New-Object System.IO.BinaryWriter($ms)
 
   $dataBytes = $sampleCount * 2
-  # RIFF/WAVE header (PCM, 1 channel, 16-bit)
+  # RIFF/WAVE header (PCM, 1 channel, 16-bit, 44.1kHz)
   $bw.Write([System.Text.Encoding]::ASCII.GetBytes('RIFF'))
   $bw.Write([int](36 + $dataBytes))
   $bw.Write([System.Text.Encoding]::ASCII.GetBytes('WAVE'))
@@ -341,44 +341,45 @@ function New-SynthWavBytes([string]$kind) {
 
   $phase = 0.0
   $twoPi = 2.0 * [Math]::PI
+  $gainBoost = 1.6 # gentle calibration matching browser AudioContext loudness without harshness
+
   for ($i = 0; $i -lt $sampleCount; $i++) {
     $t = $i / [double]$sampleRate
-    $p = $i / [double]$sampleCount
-    $amp = 0.0
+    # 1.5ms anti-click micro-attack so waveform starts cleanly at 0
+    $antiClick = if ($t -lt 0.0015) { $t / 0.0015 } else { 1.0 }
     $freq = 440.0
+    $gain = 0.0
+    $val = 0.0
 
     if ($kind -eq 'bounce') {
-      # Bubbly Q-elastic boing: 340Hz -> 640Hz -> 430Hz
-      if ($p -lt 0.48) {
-        $k = $p / 0.48
-        $freq = 340.0 + 300.0 * $k
+      # v1.0.0 exact: sine 340Hz -> exp(620Hz @ 0.09s) -> exp(420Hz @ 0.16s), gain 0.08 -> exp(0.001 @ 0.18s)
+      if ($t -le 0.09) {
+        $freq = 340.0 * [Math]::Pow(620.0 / 340.0, $t / 0.09)
+      } elseif ($t -le 0.16) {
+        $freq = 620.0 * [Math]::Pow(420.0 / 620.0, ($t - 0.09) / 0.07)
       } else {
-        $k = ($p - 0.48) / 0.52
-        $freq = 640.0 - 210.0 * $k
+        $freq = 420.0
       }
-      $env = [Math]::Min(1.0, $p / 0.06) * [Math]::Pow(1.0 - $p, 1.4)
-      $amp = 0.30 * $env
+      $gain = if ($t -le 0.18) { 0.08 * [Math]::Pow(0.001 / 0.08, $t / 0.18) } else { 0.001 * [Math]::Max(0.0, 1.0 - ($t - 0.18) / 0.01) }
       $phase += $twoPi * $freq / $sampleRate
       $val = [Math]::Sin($phase)
     } elseif ($kind -eq 'spend') {
-      # Gentle downward bloop: 320Hz -> 170Hz
-      $freq = 320.0 - 150.0 * $p
-      $env = [Math]::Min(1.0, $p / 0.06) * [Math]::Pow(1.0 - $p, 1.3)
-      $amp = 0.28 * $env
+      # v1.0.0 exact: triangle 310Hz -> exp(175Hz @ 0.14s), gain 0.08 -> exp(0.001 @ 0.16s)
+      $freq = if ($t -le 0.14) { 310.0 * [Math]::Pow(175.0 / 310.0, $t / 0.14) } else { 175.0 }
+      $gain = if ($t -le 0.16) { 0.08 * [Math]::Pow(0.001 / 0.08, $t / 0.16) } else { 0.001 * [Math]::Max(0.0, 1.0 - ($t - 0.16) / 0.01) }
       $phase += $twoPi * $freq / $sampleRate
-      # Soft triangle wave
       $val = (2.0 / [Math]::PI) * [Math]::Asin([Math]::Sin($phase))
     } else {
-      # Cheerful 3-note chime: C5 -> E5 -> G5
-      if ($p -lt 0.33) { $freq = 523.25; $lp = $p / 0.33 }
-      elseif ($p -lt 0.66) { $freq = 659.25; $lp = ($p - 0.33) / 0.33 }
-      else { $freq = 783.99; $lp = ($p - 0.66) / 0.34 }
-      $env = [Math]::Min(1.0, $lp / 0.08) * [Math]::Pow(1.0 - $lp * 0.75, 1.2) * [Math]::Pow(1.0 - $p * 0.35, 1.0)
-      $amp = 0.26 * $env
+      # v1.0.0 exact: sine 440Hz (0..0.07s) -> 554Hz (0.07..0.14s) -> 659Hz (0.14..0.30s), gain 0.09 -> exp(0.001 @ 0.28s)
+      if ($t -lt 0.07) { $freq = 440.0 }
+      elseif ($t -lt 0.14) { $freq = 554.0 }
+      else { $freq = 659.0 }
+      $gain = if ($t -le 0.28) { 0.09 * [Math]::Pow(0.001 / 0.09, $t / 0.28) } else { 0.001 * [Math]::Max(0.0, 1.0 - ($t - 0.28) / 0.02) }
       $phase += $twoPi * $freq / $sampleRate
       $val = [Math]::Sin($phase)
     }
 
+    $amp = $gain * $gainBoost * $antiClick
     $sample = [int16]([Math]::Max(-32767, [Math]::Min(32767, [Math]::Round($val * $amp * 32767.0))))
     $bw.Write($sample)
   }
