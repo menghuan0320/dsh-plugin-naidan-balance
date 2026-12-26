@@ -12,7 +12,9 @@
   * 检测到余额充值 → 奶蛋开心连跳、冒星星、头顶飘出 `+¥20.00`；
   * 余额低于预警线（默认 ¥5，可在气泡设置里修改）→ 琥珀色气泡 + 委屈提醒。
 * **安全零泄露**：API Key 仅在 DSH Node 侧通过 `ctx.credentials.resolve('DEEPSEEK_API_KEY')` 读取并代理请求官方 `/user/balance` 接口，**绝不下发到浏览器端**。
-* **自由拖拽 & 一键收起**：可拖到屏幕任意角落并记住位置；嫌挡视野时点「收起」会缩成角落里的小蛋余额胶囊。
+* **Windows 桌面常驻悬浮（默认开启）**：只要 DSH 还在后台运行，圆奶蛋就会透明置顶悬浮在你的 Windows 桌面上（最小化 DSH 也能一直看到余额）；当你关闭 DSH 时，奶蛋会自动退出，不留后台残留进程。
+* **右键菜单控制**：右键桌面奶蛋可随时刷新余额、显隐气泡、切换深浅色、调整小/中/大尺寸、切换置顶或重置回右下角。
+* **自由拖拽 & 位置记忆**：可拖到桌面任意角落并记住位置。
 
 ## 📦 安装方式
 
@@ -46,6 +48,7 @@ dsh plugin --profile web add github:menghuan0320/dsh-plugin-naidan-balance
         baseUrl: https://api.deepseek.com
         endpoint: /user/balance
         lowBalanceThreshold: 5    # 低余额预警阈值
+        desktopFloat: true        # Windows 桌面常驻悬浮（设为 false 则仅在 DSH 窗口内显示）
 ```
 
 ## 🧪 本地预览与测试

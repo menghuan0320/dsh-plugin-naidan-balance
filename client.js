@@ -22,6 +22,7 @@ window.__ModuleLoader__.load({
     var PLUGIN_ID = 'dsh-plugin-naidan-balance';
     var STORAGE_KEY = 'dsh-naidan-balance:v1';
     var API_URL = '/naidan-balance/api/balance';
+    var DESKTOP_API_URL = '/naidan-balance/api/desktop';
     var NAIDAN_IMG = '/naidan-balance/assets/naidan.png';
     var TOPUP_URL = 'https://platform.deepseek.com/top_up';
     var POLL_MS = 30000;
@@ -580,6 +581,12 @@ window.__ModuleLoader__.load({
       var petPx = SIZE_MAP[prefs.size] || SIZE_MAP.md;
       var effectiveAnim = anim !== 'idle' ? anim : (isLow ? 'low' : 'idle');
 
+      // When the native Windows desktop floating window is already active,
+      // skip rendering a duplicate Naidan inside the DSH window.
+      if (snap.desktopFloat && snap.desktopFloat.active) {
+        return null;
+      }
+
       // Collapsed corner pill
       if (prefs.collapsed) {
         return h('div', {
@@ -699,7 +706,19 @@ window.__ModuleLoader__.load({
                   type: 'button',
                   className: 'ndb-btn',
                   onClick: function () { updatePrefs({ right: 28, bottom: 24 }); },
-                }, '\u91CD\u7F6E\u4F4D\u7F6E')))))),
+                }, '\u91CD\u7F6E\u4F4D\u7F6E')),
+              snap.desktopFloat && snap.desktopFloat.supported && h('div', { className: 'ndb-actions' },
+                h('button', {
+                  type: 'button',
+                  className: 'ndb-btn ndb-btn-primary',
+                  onClick: function () {
+                    fetch(DESKTOP_API_URL, {
+                      method: 'POST',
+                      headers: { 'Content-Type': 'application/json' },
+                      body: JSON.stringify({ enabled: true }),
+                    }).then(function () { fetchBalance(false); }).catch(function () {});
+                  },
+                }, '\u5207\u56DE\u684C\u9762\u5E38\u9A7B\u60AC\u6D6E')))))),
 
         // Pure round Naidan pet body
         h('div', {

@@ -1,17 +1,20 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { readFile } from 'node:fs/promises'
-import { resolve } from 'node:path'
+import { readFile, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
   ASSET_NAIDAN_PATH,
   BALANCE_API_PATH,
+  DESKTOP_API_PATH,
   PREVIEW_PATH,
   apply,
   createBalanceTracker,
   normalizeConfig,
   parseBalancePayload,
 } from '../index.js'
+import { createDesktopFloatController } from '../desktop-host.js'
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url))
 
@@ -124,8 +127,9 @@ test('host apply registers routes, never leaks API key, and serves assets', asyn
       },
     }
 
-    apply(fakeCtx, { refreshMs: 60000 })
+    apply(fakeCtx, { refreshMs: 60000, desktopFloat: false })
     assert.ok(routes.has(BALANCE_API_PATH))
+    assert.ok(routes.has(DESKTOP_API_PATH))
     assert.ok(routes.has(ASSET_NAIDAN_PATH))
     assert.ok(routes.has(PREVIEW_PATH))
 
@@ -217,5 +221,53 @@ test('host apply registers routes, never leaks API key, and serves assets', asyn
   } finally {
     globalThis.fetch = origFetch
     for (const fn of cleanups) fn()
+  }
+})
+
+test('desktop-host syncs state safely, handles refresh triggers, and ps1 has UTF-8 BOM', async () => {
+  const ps1Bytes = await readFile(resolve(ROOT, 'desktop', 'naidan-desktop.ps1'))
+  assert.equal(ps1Bytes[0], 0xef, 'naidan-desktop.ps1 must have UTF-8 BOM for Windows PowerShell 5.1')
+  assert.equal(ps1Bytes[1], 0xbb)
+  assert.equal(ps1Bytes[2], 0xbf)
+
+  const dir = await mkdtemp(join(tmpdir(), 'naidan-desktop-test-'))
+  try {
+    let spawned = null
+    let killed = false
+    let refreshCount = 0
+    const ctrl = createDesktopFloatController({
+      packageRoot: ROOT,
+      platform: 'win32',
+      enabled: true,
+      cacheDir: dir,
+      watchRefresh: false,
+      getOrigin: () => 'http://127.0.0.1:4321',
+      onRefreshRequest: () => { refreshCount += 1 },
+      spawn: (exe, args) => {
+        spawned = { exe, args }
+        return {
+          killed: false,
+          exitCode: null,
+          on: () => {},
+          kill: () => { killed = true },
+        }
+      },
+    })
+
+    ctrl.writeState({ status: 'ok', primary: { total: 25.5, currency: 'CNY' }, deltaSeq: 1 })
+    const saved = JSON.parse(await readFile(ctrl.stateFile, 'utf8'))
+    assert.equal(saved.primary.total, 25.5)
+    assert.equal(saved.origin, 'http://127.0.0.1:4321')
+
+    assert.equal(ctrl.start(), true)
+    assert.ok(spawned && spawned.args.includes('-STA'))
+    assert.equal(ctrl.status().active, true)
+
+    ctrl.dispose()
+    assert.equal(killed, true)
+    assert.equal(ctrl.status().active, false)
+    assert.equal(refreshCount, 0)
+  } finally {
+    await rm(dir, { recursive: true, force: true })
   }
 })

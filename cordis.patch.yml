@@ -13,3 +13,5 @@
         endpoint: /user/balance
         # 低余额预警阈值（按当前币种计，默认 5 元）
         lowBalanceThreshold: 5
+        # Windows 桌面常驻悬浮窗：开启后只要 DSH 没关，奶蛋就一直悬浮在桌面上（DSH 关闭时自动退出）
+        desktopFloat: true

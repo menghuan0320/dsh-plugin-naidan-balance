@@ -4,22 +4,27 @@
  * Responsibilities:
  *  1. Securely resolve DEEPSEEK_API_KEY via DSH's `credentials` service (with
  *     process.env fallback) and query https://api.deepseek.com/user/balance.
- *     The API key is NEVER sent to the browser.
+ *     The API key is NEVER sent to the browser or desktop helper.
  *  2. Track balance deltas (spend / recharge) and cumulative session spend so
  *     the round Naidan pet can react with bubbles, floating `-¥0.01` popups,
  *     low-balance alerts, and recharge celebrations.
- *  3. Serve local static pet assets and a standalone preview page on DSH's
+ *  3. Manage an optional native Windows transparent always-on-top desktop pet
+ *     (`desktopFloat: true` by default) that stays visible on the Windows
+ *     desktop as long as DSH is running, and auto-exits when DSH closes.
+ *  4. Serve local static pet assets and a standalone preview page on DSH's
  *     built-in `webServer`.
  */
 import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { createDesktopFloatController } from './desktop-host.js'
 
 export const name = 'dsh-plugin-naidan-balance'
 export const inject = ['credentials', 'webServer']
 
 export const ROUTE_PREFIX = '/naidan-balance'
 export const BALANCE_API_PATH = `${ROUTE_PREFIX}/api/balance`
+export const DESKTOP_API_PATH = `${ROUTE_PREFIX}/api/desktop`
 export const ASSET_NAIDAN_PATH = `${ROUTE_PREFIX}/assets/naidan.png`
 export const ASSET_ICON_PATH = `${ROUTE_PREFIX}/assets/icon-180.png`
 export const PREVIEW_PATH = `${ROUTE_PREFIX}/preview`
@@ -36,6 +41,7 @@ export const DEFAULTS = Object.freeze({
   refreshMs: 30000,
   lowBalanceThreshold: 5,
   fetchTimeoutMs: 12000,
+  desktopFloat: true,
 })
 
 export function normalizeConfig(config = {}) {
@@ -54,6 +60,9 @@ export function normalizeConfig(config = {}) {
   const fetchTimeoutMs = Number.isFinite(Number(config.fetchTimeoutMs)) && Number(config.fetchTimeoutMs) >= 2000
     ? Math.floor(Number(config.fetchTimeoutMs))
     : DEFAULTS.fetchTimeoutMs
+  const desktopFloat = typeof config.desktopFloat === 'boolean'
+    ? config.desktopFloat
+    : DEFAULTS.desktopFloat
 
   return {
     apiKeyEnv,
@@ -62,6 +71,7 @@ export function normalizeConfig(config = {}) {
     refreshMs,
     lowBalanceThreshold,
     fetchTimeoutMs,
+    desktopFloat,
   }
 }
 
@@ -95,7 +105,6 @@ export function parseBalancePayload(data) {
       toppedUp: toFiniteNumber(item.topped_up_balance) ?? 0,
     }))
 
-  // Prefer CNY when multiple currency entries exist, else first entry.
   const primary = infos.find((entry) => entry.currency === 'CNY') ?? infos[0] ?? null
 
   return {
@@ -270,6 +279,18 @@ function sendJson(res, status, payload, method = 'GET') {
   res.end(method === 'HEAD' ? undefined : body)
 }
 
+async function readJsonBody(req, maxBytes = 4096) {
+  const chunks = []
+  let total = 0
+  for await (const chunk of req) {
+    total += chunk.length
+    if (total > maxBytes) throw new Error('Payload too large')
+    chunks.push(chunk)
+  }
+  if (chunks.length === 0) return {}
+  return JSON.parse(Buffer.concat(chunks).toString('utf8'))
+}
+
 async function sendStaticFile(req, res, filePath, contentType, cacheControl) {
   if (req.method !== 'GET' && req.method !== 'HEAD') {
     res.writeHead(405, { 'content-type': 'text/plain; charset=utf-8' })
@@ -296,6 +317,26 @@ export function apply(ctx, rawConfig = {}) {
   const tracker = createBalanceTracker({ lowBalanceThreshold: cfg.lowBalanceThreshold })
   let inFlight = null
 
+  const desktop = createDesktopFloatController({
+    packageRoot: PACKAGE_ROOT,
+    enabled: cfg.desktopFloat,
+    getOrigin: () => (
+      ctx.webServer && typeof ctx.webServer.getOrigin === 'function'
+        ? ctx.webServer.getOrigin()
+        : ''
+    ),
+    onRefreshRequest: () => {
+      void refresh()
+    },
+  })
+
+  function buildResponseSnapshot() {
+    return {
+      ...tracker.getSnapshot(),
+      desktopFloat: desktop.status(),
+    }
+  }
+
   async function refresh() {
     if (inFlight !== null) return inFlight
     inFlight = (async () => {
@@ -310,16 +351,27 @@ export function apply(ctx, rawConfig = {}) {
           endpoint: cfg.endpoint,
           fetchTimeoutMs: cfg.fetchTimeoutMs,
         })
-        tracker.recordSuccess(payload)
+        desktop.writeState(tracker.recordSuccess(payload))
       } catch (error) {
-        tracker.recordError(error)
+        desktop.writeState(tracker.recordError(error))
       } finally {
         inFlight = null
       }
-      return tracker.getSnapshot()
+      return buildResponseSnapshot()
     })()
     return inFlight
   }
+
+  // Launch Windows desktop floating Naidan automatically while DSH is running
+  ctx.effect(() => {
+    desktop.writeState(tracker.getSnapshot())
+    if (cfg.desktopFloat) {
+      desktop.start()
+    }
+    return () => {
+      desktop.dispose()
+    }
+  }, 'dsh-plugin-naidan-balance: desktop floating window')
 
   // Initial fetch & background polling
   void refresh()
@@ -350,7 +402,29 @@ export function apply(ctx, rawConfig = {}) {
         } catch {
           // Return latest snapshot even if refresh fails.
         }
-        sendJson(res, 200, tracker.getSnapshot(), req.method)
+        sendJson(res, 200, buildResponseSnapshot(), req.method)
+      },
+    })
+
+    const unregisterDesktop = ctx.webServer.register({
+      kind: 'exact',
+      path: DESKTOP_API_PATH,
+      handler: async (req, res) => {
+        if (req.method === 'GET') {
+          sendJson(res, 200, { ok: true, desktopFloat: desktop.status() }, 'GET')
+          return
+        }
+        if (req.method !== 'POST') {
+          sendJson(res, 405, { error: 'method not allowed' }, req.method)
+          return
+        }
+        try {
+          const body = await readJsonBody(req)
+          const nextStatus = desktop.setEnabled(Boolean(body && body.enabled))
+          sendJson(res, 200, { ok: true, desktopFloat: nextStatus }, 'POST')
+        } catch (error) {
+          sendJson(res, 400, { ok: false, error: error instanceof Error ? error.message : String(error) }, 'POST')
+        }
       },
     })
 
@@ -379,6 +453,7 @@ export function apply(ctx, rawConfig = {}) {
       try { unregisterPreview?.() } catch { /* ignore */ }
       try { unregisterIcon?.() } catch { /* ignore */ }
       try { unregisterPng?.() } catch { /* ignore */ }
+      try { unregisterDesktop?.() } catch { /* ignore */ }
       try { unregisterApi?.() } catch { /* ignore */ }
     }
   }, 'dsh-plugin-naidan-balance: http routes')
