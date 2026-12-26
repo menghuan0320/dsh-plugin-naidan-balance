@@ -51,7 +51,7 @@ Add-Type -AssemblyName System.Drawing
 Add-Type -Path $coreDll
 Add-Type -Path $wfDll
 
-# Win32 DWM helper for true 32-bit per-pixel transparent WebView2 window (no taskbar icon, always-on-top)
+# Win32 DWM + Native Smooth Drag helper for true 32-bit per-pixel transparent WebView2 window
 Add-Type -TypeDefinition @"
 using System;
 using System.Drawing;
@@ -72,6 +72,12 @@ public static class NaidanDwm {
 
   [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
   public static extern bool SetDllDirectory(string lpPathName);
+
+  [DllImport("user32.dll")]
+  public static extern bool ReleaseCapture();
+
+  [DllImport("user32.dll")]
+  public static extern IntPtr SendMessage(IntPtr hWnd, int Msg, IntPtr wParam, IntPtr lParam);
 }
 
 public class NaidanTransparentForm : Form {
@@ -97,6 +103,12 @@ public class NaidanTransparentForm : Form {
     base.OnHandleCreated(e);
     var m = new NaidanDwm.MARGINS { Left = -1, Right = -1, Top = -1, Bottom = -1 };
     NaidanDwm.DwmExtendFrameIntoClientArea(this.Handle, ref m);
+  }
+
+  public void BeginNativeDrag() {
+    NaidanDwm.ReleaseCapture();
+    // WM_NCLBUTTONDOWN (0x00A1), HTCAPTION (2): butter-smooth native Windows drag
+    NaidanDwm.SendMessage(this.Handle, 0x00A1, (IntPtr)2, IntPtr.Zero);
   }
 }
 "@ -ReferencedAssemblies System.Windows.Forms, System.Drawing
@@ -187,29 +199,29 @@ $initTimer.Add_Tick({
     $core.Settings.IsStatusBarEnabled = $false
     $core.Settings.IsZoomControlEnabled = $false
 
+    # IMPORTANT: NEVER name the second parameter `$args` (reserved automatic variable in PowerShell)!
     $core.add_WebMessageReceived({
-      param($sender, $args)
+      param($senderObj, $eventArgs)
       try {
-        $msg = $args.TryGetWebMessageAsString() | ConvertFrom-Json
+        $rawMsg = $eventArgs.TryGetWebMessageAsString()
+        if (-not $rawMsg) { return }
+        $msg = $rawMsg | ConvertFrom-Json
         switch ($msg.type) {
           'resize' {
-            $nw = [Math]::Max(150, [Math]::Min(360, [int]$msg.width))
-            $nh = [Math]::Max(100, [Math]::Min(540, [int]$msg.height))
+            $nw = [Math]::Max(150, [Math]::Min(380, [int]$msg.width))
+            $nh = [Math]::Max(100, [Math]::Min(580, [int]$msg.height))
             if ($nw -ne $form.Width -or $nh -ne $form.Height) {
-              # Keep bottom-right anchor steady so bubble expands upward smoothly
               $form.Size = New-Object System.Drawing.Size($nw, $nh)
               Apply-Anchor
             }
           }
-          'move-by' {
-            $script:Anchor.rightX += [int]$msg.dx
-            $script:Anchor.bottomY += [int]$msg.dy
-            Apply-Anchor
-          }
-          'save-pos' {
+          'start-drag' {
+            $form.BeginNativeDrag()
+            # Runs right after user releases mouse button
             $script:Anchor.rightX = $form.Left + $form.Width
             $script:Anchor.bottomY = $form.Top + $form.Height
             Save-Anchor $script:Anchor
+            try { $core.PostWebMessageAsString('{"type":"drag-end"}') } catch {}
           }
           'reset-pos' {
             $wa = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea

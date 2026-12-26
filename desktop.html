@@ -305,6 +305,7 @@
       var blush = false;
       var lastDeltaSeq = 0;
       var animTimer = null;
+      var queuedBounce = false;
       var dragging = false;
       var tilt = 0;
 
@@ -346,18 +347,42 @@
         if (blushEl) blushEl.setAttribute('data-show', String(blush));
       }
 
-      /* EXACT v1.0.0 triggerTransientAnim: does NOT destroy/recreate DOM node, so CSS animation does NOT snap-restart mid-bounce! */
+      /* Smooth non-snapping animation controller:
+       * - Clicking mid-animation NEVER abruptly restarts/snaps back to 0%.
+       * - Rapid clicks queue one smooth follow-up bounce instead of getting stuck!
+       * - Finishes cleanly on real `animationend` (with safety fallback timer).
+       */
+      function finishTransientAnim() {
+        if (animTimer) { clearTimeout(animTimer); animTimer = null; }
+        if (queuedBounce) {
+          queuedBounce = false;
+          anim = 'idle';
+          setPetAnimState();
+          // Trigger clean next bounce on next frame so CSS animation restarts smoothly AFTER finishing
+          requestAnimationFrame(function () {
+            if (petWrapEl) void petWrapEl.offsetWidth;
+            triggerTransientAnim('bounce', 580);
+          });
+          return;
+        }
+        anim = 'idle';
+        blush = false;
+        setPetAnimState();
+        updateBubbleOnly();
+      }
+
       function triggerTransientAnim(kind, durationMs) {
+        if (kind === 'bounce' && anim !== 'idle') {
+          // Do NOT snap-restart mid-animation; queue one smooth continuation instead
+          queuedBounce = true;
+          return;
+        }
+        queuedBounce = false;
         if (animTimer) clearTimeout(animTimer);
         anim = kind;
         setPetAnimState();
         updateBubbleOnly();
-        animTimer = setTimeout(function () {
-          anim = 'idle';
-          blush = false;
-          setPetAnimState();
-          updateBubbleOnly();
-        }, durationMs || 700);
+        animTimer = setTimeout(finishTransientAnim, durationMs || 620);
       }
 
       function spawnFloat(text, kind) {
@@ -500,72 +525,82 @@
         petBoxEl = mount.querySelector('.ndb-pet-box');
         petWrapEl = mount.querySelector('.ndb-pet-wrap');
         blushEl = mount.querySelector('.ndb-blush');
+        if (petWrapEl) {
+          petWrapEl.addEventListener('animationend', function (ev) {
+            if (ev.target === petWrapEl && anim !== 'idle') {
+              finishTransientAnim();
+            }
+          });
+        }
         bindPetPointer();
         setPetAnimState();
         updateBubbleOnly();
         syncWindowSize();
       }
 
-      // Pointer drag (moves native Windows window smoothly!) + click (exact v1.0.0 jelly bounce!)
+      // Listen for native drag completion from Windows host
+      if (window.chrome && window.chrome.webview) {
+        window.chrome.webview.addEventListener('message', function (ev) {
+          try {
+            var msg = typeof ev.data === 'string' ? JSON.parse(ev.data) : ev.data;
+            if (msg && msg.type === 'drag-end') {
+              dragging = false;
+              tilt = 0;
+              if (petBoxEl) petBoxEl.setAttribute('data-dragging', 'false');
+              setPetAnimState();
+              triggerTransientAnim('bounce', 580);
+            }
+          } catch (e) {}
+        });
+      }
+
+      // Pointer drag (triggers native Win32 144Hz drag on >4px move) + click (exact v1.0.0 jelly bounce!)
       function bindPetPointer() {
         if (!petBoxEl) return;
-        var drag = { active: false, moved: false, startSX: 0, startSY: 0, lastSX: 0, lastSY: 0 };
+        var drag = { active: false, moved: false, startX: 0, startY: 0 };
 
         petBoxEl.addEventListener('pointerdown', function (ev) {
           if (ev.button !== 0) return;
           ev.preventDefault();
-          try { petBoxEl.setPointerCapture(ev.pointerId); } catch (e) {}
           drag.active = true;
           drag.moved = false;
-          drag.startSX = ev.screenX;
-          drag.startSY = ev.screenY;
-          drag.lastSX = ev.screenX;
-          drag.lastSY = ev.screenY;
-          dragging = true;
-          petBoxEl.setAttribute('data-dragging', 'true');
+          drag.startX = ev.clientX;
+          drag.startY = ev.clientY;
         });
 
         petBoxEl.addEventListener('pointermove', function (ev) {
-          if (!drag.active) return;
-          var totalDx = ev.screenX - drag.startSX;
-          var totalDy = ev.screenY - drag.startSY;
-          if (Math.abs(totalDx) > 4 || Math.abs(totalDy) > 4) drag.moved = true;
-          if (!drag.moved) return;
-          var dx = ev.screenX - drag.lastSX;
-          var dy = ev.screenY - drag.lastSY;
-          drag.lastSX = ev.screenX;
-          drag.lastSY = ev.screenY;
-          tilt = Math.max(-14, Math.min(14, dx * 1.15));
-          setPetAnimState();
-          if (dx !== 0 || dy !== 0) {
-            postHost({ type: 'move-by', dx: dx, dy: dy });
+          if (!drag.active || drag.moved) return;
+          var dx = ev.clientX - drag.startX;
+          var dy = ev.clientY - drag.startY;
+          if (Math.abs(dx) > 4 || Math.abs(dy) > 4) {
+            drag.moved = true;
+            drag.active = false;
+            dragging = true;
+            tilt = dx > 0 ? 5 : -5;
+            petBoxEl.setAttribute('data-dragging', 'true');
+            setPetAnimState();
+            postHost({ type: 'start-drag' });
           }
         });
 
-        function onUp(ev) {
+        function onUp() {
           if (!drag.active) return;
+          var wasMoved = drag.moved;
           drag.active = false;
-          dragging = false;
-          tilt = 0;
-          petBoxEl.setAttribute('data-dragging', 'false');
-          try { petBoxEl.releasePointerCapture(ev.pointerId); } catch (e) {}
-          if (drag.moved) {
-            postHost({ type: 'save-pos' });
-            triggerTransientAnim('bounce', 560);
-          } else {
-            blush = true;
-            mood = pickLine('click');
-            triggerTransientAnim('bounce', 620);
-            if (prefs.sound) playTone('bounce');
-            fetchBalance(true).then(function () {
-              setTimeout(function () {
-                if (LINES.click.indexOf(mood) >= 0) {
-                  mood = pickLine('idle');
-                  updateBubbleOnly();
-                }
-              }, 1400);
-            });
-          }
+          if (wasMoved) return;
+          // Click interaction: exact v1.0.0 blush + jelly bounce + Web Audio boing + live refresh
+          blush = true;
+          mood = pickLine('click');
+          triggerTransientAnim('bounce', 580);
+          if (prefs.sound) playTone('bounce');
+          fetchBalance(true).then(function () {
+            setTimeout(function () {
+              if (LINES.click.indexOf(mood) >= 0) {
+                mood = pickLine('idle');
+                updateBubbleOnly();
+              }
+            }, 1400);
+          });
         }
         petBoxEl.addEventListener('pointerup', onUp);
         petBoxEl.addEventListener('pointercancel', onUp);
