@@ -39,6 +39,7 @@ function Load-Prefs {
     dark       = $true
     showBubble = $true
     topmost    = $true
+    sound      = $true
   }
   try {
     if (Test-Path $PrefsFile) {
@@ -49,6 +50,7 @@ function Load-Prefs {
       if ($null -ne $raw.dark)       { $defaults.dark = [bool]$raw.dark }
       if ($null -ne $raw.showBubble) { $defaults.showBubble = [bool]$raw.showBubble }
       if ($null -ne $raw.topmost)    { $defaults.topmost = [bool]$raw.topmost }
+      if ($null -ne $raw.sound)      { $defaults.sound = [bool]$raw.sound }
     }
   } catch {}
   return $defaults
@@ -276,6 +278,95 @@ function Convert-Brush([string]$hex) {
   return (New-Object System.Windows.Media.BrushConverter).ConvertFromString($hex)
 }
 
+# Pre-synthesized lightweight 16-bit PCM WAV sounds (played async via SoundPlayer, zero external files)
+function New-SynthWavBytes([string]$kind) {
+  $sampleRate = 22050
+  $durationSec = if ($kind -eq 'recharge') { 0.30 } elseif ($kind -eq 'spend') { 0.17 } else { 0.18 }
+  $sampleCount = [int]($sampleRate * $durationSec)
+  $ms = New-Object System.IO.MemoryStream
+  $bw = New-Object System.IO.BinaryWriter($ms)
+
+  $dataBytes = $sampleCount * 2
+  # RIFF/WAVE header (PCM, 1 channel, 16-bit)
+  $bw.Write([System.Text.Encoding]::ASCII.GetBytes('RIFF'))
+  $bw.Write([int](36 + $dataBytes))
+  $bw.Write([System.Text.Encoding]::ASCII.GetBytes('WAVE'))
+  $bw.Write([System.Text.Encoding]::ASCII.GetBytes('fmt '))
+  $bw.Write([int]16)
+  $bw.Write([int16]1)
+  $bw.Write([int16]1)
+  $bw.Write([int]$sampleRate)
+  $bw.Write([int]($sampleRate * 2))
+  $bw.Write([int16]2)
+  $bw.Write([int16]16)
+  $bw.Write([System.Text.Encoding]::ASCII.GetBytes('data'))
+  $bw.Write([int]$dataBytes)
+
+  $phase = 0.0
+  $twoPi = 2.0 * [Math]::PI
+  for ($i = 0; $i -lt $sampleCount; $i++) {
+    $t = $i / [double]$sampleRate
+    $p = $i / [double]$sampleCount
+    $amp = 0.0
+    $freq = 440.0
+
+    if ($kind -eq 'bounce') {
+      # Bubbly Q-elastic boing: 340Hz -> 640Hz -> 430Hz
+      if ($p -lt 0.48) {
+        $k = $p / 0.48
+        $freq = 340.0 + 300.0 * $k
+      } else {
+        $k = ($p - 0.48) / 0.52
+        $freq = 640.0 - 210.0 * $k
+      }
+      $env = [Math]::Min(1.0, $p / 0.06) * [Math]::Pow(1.0 - $p, 1.4)
+      $amp = 0.30 * $env
+      $phase += $twoPi * $freq / $sampleRate
+      $val = [Math]::Sin($phase)
+    } elseif ($kind -eq 'spend') {
+      # Gentle downward bloop: 320Hz -> 170Hz
+      $freq = 320.0 - 150.0 * $p
+      $env = [Math]::Min(1.0, $p / 0.06) * [Math]::Pow(1.0 - $p, 1.3)
+      $amp = 0.28 * $env
+      $phase += $twoPi * $freq / $sampleRate
+      # Soft triangle wave
+      $val = (2.0 / [Math]::PI) * [Math]::Asin([Math]::Sin($phase))
+    } else {
+      # Cheerful 3-note chime: C5 -> E5 -> G5
+      if ($p -lt 0.33) { $freq = 523.25; $lp = $p / 0.33 }
+      elseif ($p -lt 0.66) { $freq = 659.25; $lp = ($p - 0.33) / 0.33 }
+      else { $freq = 783.99; $lp = ($p - 0.66) / 0.34 }
+      $env = [Math]::Min(1.0, $lp / 0.08) * [Math]::Pow(1.0 - $lp * 0.75, 1.2) * [Math]::Pow(1.0 - $p * 0.35, 1.0)
+      $amp = 0.26 * $env
+      $phase += $twoPi * $freq / $sampleRate
+      $val = [Math]::Sin($phase)
+    }
+
+    $sample = [int16]([Math]::Max(-32767, [Math]::Min(32767, [Math]::Round($val * $amp * 32767.0))))
+    $bw.Write($sample)
+  }
+
+  $bw.Flush()
+  return $ms.ToArray()
+}
+
+$script:SoundCache = @{
+  bounce   = New-SynthWavBytes 'bounce'
+  spend    = New-SynthWavBytes 'spend'
+  recharge = New-SynthWavBytes 'recharge'
+}
+
+function Play-PetSound([string]$kind) {
+  if (-not [bool]$script:Prefs.sound) { return }
+  try {
+    $bytes = $script:SoundCache[$kind]
+    if (-not $bytes) { return }
+    $stream = New-Object System.IO.MemoryStream(,$bytes)
+    $player = New-Object System.Media.SoundPlayer($stream)
+    $player.Play()
+  } catch {}
+}
+
 function Apply-VisualTheme {
   $isDark = [bool]$script:Prefs.dark
   if ($isDark) {
@@ -456,10 +547,12 @@ function Update-FromSnapshot {
         $absStr = Format-Currency ([Math]::Abs($delta)) $cur
         $moodText.Text = "刚花了 $absStr，蛋微微一抖~"
         Play-SpendAnim "-$absStr"
+        Play-PetSound 'spend'
       } elseif ($delta -gt 0) {
         $addStr = Format-Currency $delta $cur
         $moodText.Text = "充值 +$addStr！蛋满血复活啦！"
         Play-RechargeAnim "+$addStr"
+        Play-PetSound 'recharge'
       }
     } elseif ($isLow) {
       $moodText.Text = if (-not $available) { '余额耗尽啦！快去充点吧' } else { '余额告急，快喂蛋充值！' }
@@ -516,6 +609,7 @@ $btnRefresh.Add_Click({
   param($s, $e)
   $moodText.Text = '正在刷新最新余额…'
   Play-BounceAnim
+  Play-PetSound 'bounce'
   Request-LiveRefresh
   $e.Handled = $true
 })
@@ -550,6 +644,7 @@ $petStage.Add_MouseLeftButtonDown({
   } else {
     $moodText.Text = 'duang~ 帮你刷新最新余额！'
     Play-BounceAnim
+    Play-PetSound 'bounce'
     Request-LiveRefresh
   }
   $e.Handled = $true
@@ -590,6 +685,11 @@ $null = Add-MenuItem '切换始终置顶' {
   $script:Prefs.topmost = -not [bool]$script:Prefs.topmost
   Save-Prefs $script:Prefs
   Apply-VisualTheme
+}
+$null = Add-MenuItem '切换 Q 弹音效（开 / 关）' {
+  $script:Prefs.sound = -not [bool]$script:Prefs.sound
+  Save-Prefs $script:Prefs
+  if ($script:Prefs.sound) { Play-PetSound 'bounce' }
 }
 $null = Add-MenuItem '打开 DeepSeek 充值页' { Start-Process 'https://platform.deepseek.com/top_up' }
 $null = Add-MenuItem '重置到桌面右下角' {
