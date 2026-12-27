@@ -14,6 +14,7 @@
 * **安全零泄露**：API Key 仅在 DSH Node 侧通过 `ctx.credentials.resolve('DEEPSEEK_API_KEY')` 读取并代理请求官方 `/user/balance` 接口，**绝不下发到浏览器端**。
 * **Windows 桌面常驻悬浮（默认开启）**：只要 DSH 还在后台运行，圆奶蛋就会透明置顶悬浮在你的 Windows 桌面上（最小化 DSH 也能一直看到余额）；当你关闭 DSH 时，奶蛋会自动退出，不留后台残留进程。
 * **右键菜单控制**：右键桌面奶蛋可随时刷新余额、显隐气泡、切换深浅色、调整小/中/大尺寸、切换置顶或重置回右下角。
+* **微信特别关心提醒（零封号风险）**：仅只读监听 Windows 系统通知中心，绝不注入或触碰微信本体。在气泡「设置」里填入特别关心联系人昵称/备注后，对方发来微信时奶蛋会响起清脆提示音、持续蹦跶并在气泡中醒目提醒，**只要不点击奶蛋提醒就一直保留**；支持「隐私隐藏正文」与「一键测试提醒」。
 * **自由拖拽 & 位置记忆**：可拖到桌面任意角落并记住位置。
 
 ## 📦 安装方式
@@ -49,6 +50,9 @@ dsh plugin --profile web add github:menghuan0320/dsh-plugin-naidan-balance
         endpoint: /user/balance
         lowBalanceThreshold: 5    # 低余额预警阈值
         desktopFloat: true        # Windows 桌面常驻悬浮（设为 false 则仅在 DSH 窗口内显示）
+        wechatNotify: true        # 微信特别关心提醒（基于 Windows 系统通知，零封号风险）
+        wechatContacts: []        # 可预填联系人关键词，也可直接在气泡设置中填写
+        wechatHidePreview: false  # 隐私模式：true 时仅显示发信人，不显示消息正文
 ```
 
 ## 🧪 本地预览与测试

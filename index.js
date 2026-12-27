@@ -17,7 +17,8 @@
 import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { createDesktopFloatController } from './desktop-host.js'
+import { createDesktopFloatController, resolveDshCacheDir } from './desktop-host.js'
+import { createWeChatNotifier } from './wechat-notify.js'
 
 export const name = 'dsh-plugin-naidan-balance'
 export const inject = ['credentials', 'webServer']
@@ -26,6 +27,10 @@ export const ROUTE_PREFIX = '/naidan-balance'
 export const BALANCE_API_PATH = `${ROUTE_PREFIX}/api/balance`
 export const DESKTOP_API_PATH = `${ROUTE_PREFIX}/api/desktop`
 export const DESKTOP_HTML_PATH = `${ROUTE_PREFIX}/desktop.html`
+export const WECHAT_API_PATH = `${ROUTE_PREFIX}/api/wechat`
+export const WECHAT_CONFIG_PATH = `${ROUTE_PREFIX}/api/wechat/config`
+export const WECHAT_ACK_PATH = `${ROUTE_PREFIX}/api/wechat/ack`
+export const WECHAT_TEST_PATH = `${ROUTE_PREFIX}/api/wechat/test`
 export const ASSET_NAIDAN_PATH = `${ROUTE_PREFIX}/assets/naidan.png`
 export const ASSET_ICON_PATH = `${ROUTE_PREFIX}/assets/icon-180.png`
 export const PREVIEW_PATH = `${ROUTE_PREFIX}/preview`
@@ -44,6 +49,9 @@ export const DEFAULTS = Object.freeze({
   lowBalanceThreshold: 5,
   fetchTimeoutMs: 12000,
   desktopFloat: true,
+  wechatNotify: true,
+  wechatContacts: [],
+  wechatHidePreview: false,
 })
 
 export function normalizeConfig(config = {}) {
@@ -65,6 +73,17 @@ export function normalizeConfig(config = {}) {
   const desktopFloat = typeof config.desktopFloat === 'boolean'
     ? config.desktopFloat
     : DEFAULTS.desktopFloat
+  const wechatNotify = typeof config.wechatNotify === 'boolean'
+    ? config.wechatNotify
+    : DEFAULTS.wechatNotify
+  const wechatContacts = Array.isArray(config.wechatContacts)
+    ? config.wechatContacts
+    : typeof config.wechatContacts === 'string'
+      ? config.wechatContacts.split(/[\n,，、;；]+/).map((s) => s.trim()).filter(Boolean)
+      : DEFAULTS.wechatContacts
+  const wechatHidePreview = typeof config.wechatHidePreview === 'boolean'
+    ? config.wechatHidePreview
+    : DEFAULTS.wechatHidePreview
 
   return {
     apiKeyEnv,
@@ -74,6 +93,9 @@ export function normalizeConfig(config = {}) {
     lowBalanceThreshold,
     fetchTimeoutMs,
     desktopFloat,
+    wechatNotify,
+    wechatContacts,
+    wechatHidePreview,
   }
 }
 
@@ -332,10 +354,21 @@ export function apply(ctx, rawConfig = {}) {
     },
   })
 
+  const wechat = createWeChatNotifier({
+    cacheDir: resolveDshCacheDir(),
+    enabled: cfg.wechatNotify,
+    initialContacts: cfg.wechatContacts,
+    hidePreview: cfg.wechatHidePreview,
+    onAlertChange: () => {
+      desktop.writeState(buildResponseSnapshot())
+    },
+  })
+
   function buildResponseSnapshot() {
     return {
       ...tracker.getSnapshot(),
       desktopFloat: desktop.status(),
+      wechat: wechat.getSnapshot(),
     }
   }
 
@@ -353,9 +386,11 @@ export function apply(ctx, rawConfig = {}) {
           endpoint: cfg.endpoint,
           fetchTimeoutMs: cfg.fetchTimeoutMs,
         })
-        desktop.writeState(tracker.recordSuccess(payload))
+        tracker.recordSuccess(payload)
+        desktop.writeState(buildResponseSnapshot())
       } catch (error) {
-        desktop.writeState(tracker.recordError(error))
+        tracker.recordError(error)
+        desktop.writeState(buildResponseSnapshot())
       } finally {
         inFlight = null
       }
@@ -364,16 +399,20 @@ export function apply(ctx, rawConfig = {}) {
     return inFlight
   }
 
-  // Launch Windows desktop floating Naidan automatically while DSH is running
+  // Launch Windows desktop floating Naidan & WeChat notification watcher while DSH runs
   ctx.effect(() => {
-    desktop.writeState(tracker.getSnapshot())
+    if (cfg.wechatNotify) {
+      wechat.start()
+    }
+    desktop.writeState(buildResponseSnapshot())
     if (cfg.desktopFloat) {
       desktop.start()
     }
     return () => {
+      wechat.dispose()
       desktop.dispose()
     }
-  }, 'dsh-plugin-naidan-balance: desktop floating window')
+  }, 'dsh-plugin-naidan-balance: desktop floating window and wechat watcher')
 
   // Initial fetch & background polling
   void refresh()
@@ -459,7 +498,82 @@ export function apply(ctx, rawConfig = {}) {
       handler: (req, res) => sendStaticFile(req, res, DESKTOP_HTML_FILE, 'text/html; charset=utf-8', 'no-cache'),
     })
 
+    const unregisterWechatGet = ctx.webServer.register({
+      kind: 'exact',
+      path: WECHAT_API_PATH,
+      auth: 'anonymous',
+      handler: (req, res) => {
+        if (req.method !== 'GET' && req.method !== 'HEAD') {
+          sendJson(res, 405, { error: 'method not allowed' }, req.method)
+          return
+        }
+        sendJson(res, 200, wechat.getSnapshot(), req.method)
+      },
+    })
+
+    const unregisterWechatCfg = ctx.webServer.register({
+      kind: 'exact',
+      path: WECHAT_CONFIG_PATH,
+      auth: 'anonymous',
+      handler: async (req, res) => {
+        if (req.method !== 'POST') {
+          sendJson(res, 405, { error: 'method not allowed' }, req.method)
+          return
+        }
+        try {
+          const body = await readJsonBody(req)
+          const next = wechat.updateConfig(body || {})
+          sendJson(res, 200, { ok: true, wechat: next }, 'POST')
+        } catch (error) {
+          sendJson(res, 400, { ok: false, error: error instanceof Error ? error.message : String(error) }, 'POST')
+        }
+      },
+    })
+
+    const unregisterWechatAck = ctx.webServer.register({
+      kind: 'exact',
+      path: WECHAT_ACK_PATH,
+      auth: 'anonymous',
+      handler: (req, res) => {
+        if (req.method !== 'POST') {
+          sendJson(res, 405, { error: 'method not allowed' }, req.method)
+          return
+        }
+        sendJson(res, 200, { ok: true, wechat: wechat.acknowledge() }, 'POST')
+      },
+    })
+
+    const unregisterWechatTest = ctx.webServer.register({
+      kind: 'exact',
+      path: WECHAT_TEST_PATH,
+      auth: 'anonymous',
+      handler: async (req, res) => {
+        if (req.method !== 'POST') {
+          sendJson(res, 405, { error: 'method not allowed' }, req.method)
+          return
+        }
+        try {
+          const body = await readJsonBody(req)
+          const cur = wechat.getSnapshot()
+          const sampleContact = (body && body.sender) || cur.contacts[0] || '特别关心好友'
+          const next = wechat.triggerAlert({
+            sender: sampleContact,
+            preview: (body && body.preview) || '给你发了一条新微信！不点奶蛋我会一直提醒哦~',
+            matchedContact: sampleContact,
+            isTest: true,
+          })
+          sendJson(res, 200, { ok: true, wechat: next }, 'POST')
+        } catch (error) {
+          sendJson(res, 400, { ok: false, error: error instanceof Error ? error.message : String(error) }, 'POST')
+        }
+      },
+    })
+
     return () => {
+      try { unregisterWechatTest?.() } catch { /* ignore */ }
+      try { unregisterWechatAck?.() } catch { /* ignore */ }
+      try { unregisterWechatCfg?.() } catch { /* ignore */ }
+      try { unregisterWechatGet?.() } catch { /* ignore */ }
       try { unregisterDesktopHtml?.() } catch { /* ignore */ }
       try { unregisterPreview?.() } catch { /* ignore */ }
       try { unregisterIcon?.() } catch { /* ignore */ }

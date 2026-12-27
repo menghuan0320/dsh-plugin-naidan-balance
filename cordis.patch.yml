@@ -15,3 +15,9 @@
         lowBalanceThreshold: 5
         # Windows 桌面常驻悬浮窗：开启后只要 DSH 没关，奶蛋就一直悬浮在桌面上（DSH 关闭时自动退出）
         desktopFloat: true
+        # 微信特别关心提醒（仅监听 Windows 系统通知，不碰微信本体，零封号风险）
+        wechatNotify: true
+        # 可预填特别关心联系人关键词（也可直接在奶蛋气泡「设置」里随时增删）
+        wechatContacts: []
+        # 隐私模式：设为 true 时气泡只显示「某某发来新消息」而不展示正文
+        wechatHidePreview: false

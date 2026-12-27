@@ -10,12 +10,17 @@ import {
   DESKTOP_API_PATH,
   DESKTOP_HTML_PATH,
   PREVIEW_PATH,
+  WECHAT_ACK_PATH,
+  WECHAT_API_PATH,
+  WECHAT_CONFIG_PATH,
+  WECHAT_TEST_PATH,
   apply,
   createBalanceTracker,
   normalizeConfig,
   parseBalancePayload,
 } from '../index.js'
 import { createDesktopFloatController } from '../desktop-host.js'
+import { createWeChatNotifier, isWeChatCandidateHandler, matchVipContact, normalizeContacts, parseToastXml } from '../wechat-notify.js'
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url))
 
@@ -128,10 +133,14 @@ test('host apply registers routes, never leaks API key, and serves assets', asyn
       },
     }
 
-    apply(fakeCtx, { refreshMs: 60000, desktopFloat: false })
+    apply(fakeCtx, { refreshMs: 60000, desktopFloat: false, wechatNotify: false })
     assert.ok(routes.has(BALANCE_API_PATH))
     assert.ok(routes.has(DESKTOP_API_PATH))
     assert.ok(routes.has(DESKTOP_HTML_PATH))
+    assert.ok(routes.has(WECHAT_API_PATH))
+    assert.ok(routes.has(WECHAT_CONFIG_PATH))
+    assert.ok(routes.has(WECHAT_ACK_PATH))
+    assert.ok(routes.has(WECHAT_TEST_PATH))
     assert.ok(routes.has(ASSET_NAIDAN_PATH))
     assert.ok(routes.has(PREVIEW_PATH))
 
@@ -275,6 +284,51 @@ test('desktop-host syncs state safely, handles refresh triggers, and ps1 has UTF
     assert.equal(killed, true)
     assert.equal(ctrl.status().active, false)
     assert.equal(refreshCount, 0)
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('wechat-notify parses Toast XML, matches VIP contacts, and persists alerts until acknowledged', async () => {
+  const xmlBuf = new Uint8Array(Buffer.from('<toast><visual><binding><text>妈妈</text><text>晚上回家吃饭吗 &amp; 带点水果</text></binding></visual></toast>', 'utf8'))
+  const parsed = parseToastXml(xmlBuf)
+  assert.equal(parsed.title, '妈妈')
+  assert.equal(parsed.body, '晚上回家吃饭吗 & 带点水果')
+
+  assert.deepEqual(normalizeContacts('妈妈, 老板，文件传输助手\n妈妈'), ['妈妈', '老板', '文件传输助手'])
+  assert.equal(isWeChatCandidateHandler('WeixinShare_abc!Weixin', '', 'wechat'), true)
+  assert.equal(isWeChatCandidateHandler('{E7504AB1-8F86-470F-9102-F150EE9321E3}', '', 'wechat'), true)
+  assert.equal(isWeChatCandidateHandler('electron.app.Antigravity', '', 'wechat'), false)
+  assert.equal(isWeChatCandidateHandler('electron.app.Antigravity', '', 'all'), true)
+
+  const direct = matchVipContact(parsed, ['妈妈'])
+  assert.equal(direct.sender, '妈妈')
+  assert.equal(direct.preview, '晚上回家吃饭吗 & 带点水果')
+
+  const group = matchVipContact({ title: '家庭群', body: '妈妈：快回来吃饭' }, ['妈妈'])
+  assert.equal(group.sender, '家庭群 · 妈妈')
+  assert.equal(group.preview, '快回来吃饭')
+
+  const dir = await mkdtemp(join(tmpdir(), 'naidan-wx-test-'))
+  try {
+    const wx = createWeChatNotifier({ cacheDir: dir, initialContacts: ['妈妈'], pollMs: 60000 })
+    assert.equal(wx.getSnapshot().activeAlert, null)
+    wx.triggerAlert({ sender: '妈妈', preview: '到家了吗', matchedContact: '妈妈' })
+    const s1 = wx.getSnapshot()
+    assert.equal(s1.unreadCount, 1)
+    assert.equal(s1.activeAlert.sender, '妈妈')
+    assert.equal(s1.activeAlert.preview, '到家了吗')
+
+    // Privacy mode hides preview while keeping alert active
+    wx.updateConfig({ hidePreview: true })
+    assert.equal(wx.getSnapshot().activeAlert.preview, '')
+    assert.equal(wx.getSnapshot().activeAlert.hiddenPreview, true)
+
+    // Acknowledge clears alert
+    wx.acknowledge()
+    assert.equal(wx.getSnapshot().activeAlert, null)
+    assert.equal(wx.getSnapshot().unreadCount, 0)
+    wx.dispose()
   } finally {
     await rm(dir, { recursive: true, force: true })
   }

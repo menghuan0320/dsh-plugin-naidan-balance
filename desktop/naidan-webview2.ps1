@@ -209,7 +209,7 @@ $initTimer.Add_Tick({
         switch ($msg.type) {
           'resize' {
             $nw = [Math]::Max(150, [Math]::Min(380, [int]$msg.width))
-            $nh = [Math]::Max(100, [Math]::Min(580, [int]$msg.height))
+            $nh = [Math]::Max(100, [Math]::Min(680, [int]$msg.height))
             if ($nw -ne $form.Width -or $nh -ne $form.Height) {
               $form.Size = New-Object System.Drawing.Size($nw, $nh)
               Apply-Anchor
